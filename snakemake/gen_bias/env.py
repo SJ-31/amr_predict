@@ -5,11 +5,13 @@ from __future__ import annotations
 import pickle
 from collections import defaultdict
 from pathlib import Path
+from typing import Literal
 
 import cattrs
 import networkx as nx
 import pandera.polars as pa
 import polars as pl
+import pytest
 import yaml
 from attrs import asdict, define, field, validators
 from Bio import SeqIO
@@ -388,16 +390,127 @@ def model_relations(models: dict) -> dict:
     return result
 
 
-def test_env() -> SnakeEnv:
+def create_comparison_groups(
+    relations: dict,
+    how: Literal["between_param_values", "between_models", "between_prompts"],
+    target_output: Literal[
+        "nuc_similarity", "motifs", "protein_descriptors", "aa_similarity"
+    ],
+    outdir: Path,
+    prompt: str | None = None,
+    model: str | None = None,
+    param: str | None = None,
+    param_value: str | None = None,
+    prompts_compare: list[str] | None = None,
+    check_exists: bool = True,
+    suffix: str = "",
+    prefix: str = "",
+) -> dict[str, Path]:
+    """Organize workflow outputs into groups for comparison
+
+    Parameters
+    ----------
+    how : str
+        between_param_values - varies parameter values,
+          controls for model, prompt, and the parameter type.
+        between_models - varies generation model,
+          controls for parameter value, prompt, and the parameter type
+        between_prompts - varies prompt
+          controls for model, prompt, and the parameter type
+    Returns
+    -------
+    Dictionary mapping name of independent variable to output file
+
+
+    """
+    o: Path = outdir / target_output
+    if how == "between_param_values":
+        assert model is not None and prompt is not None and param is not None, (
+            "The prompt, model, parameter group must be given when comparing across hyperparameters"
+        )
+        result = {
+            k: o / v / f"{prefix}{prompt}{suffix}.csv"
+            for k, v in relations["model_groups"][model][param].items()
+        }
+    elif how == "between_models":
+        assert param_value is not None and prompt is not None and param is not None, (
+            "The prompt, parameter value, parameter group must be given when comparing across models"
+        )
+        result = {
+            k: o / v / f"{prompt}.csv"
+            for k, v in relations["param_groups"][param][param_value].items()
+        }
+    else:
+        assert (
+            param_value is not None
+            and prompts_compare is not None
+            and param is not None
+            and model is not None
+        ), (
+            "The prompts to compare, parameter value, parameter group must be given when comparing across prompts"
+        )
+        result = {
+            p: o / relations["model_groups"][model][param][param_value] / f"{p}.csv"
+            for p in prompts_compare
+        }
+    assert not check_exists or all(v[1].exists() for v in result.items()), (
+        "Not all files exist"
+    )
+    return result
+
+
+@pytest.fixture
+def wd() -> Path:
     from pyhere import here
 
-    wd = here("snakemake", "gen_bias")
+    return here("snakemake", "gen_bias")
+
+
+def test_env(wd) -> SnakeEnv:
     with open(wd / "env.yaml", "r") as f:
         data = process_yaml(f)
     with open(wd / "test_env.yaml", "r") as f:
         data.update(process_yaml(f))
     print(data)
     return SnakeEnv.new(data)
+
+
+def test_comparison_groups(wd):
+    with open(wd / "all_models.yaml", "r") as f:
+        relations = model_relations(process_yaml(f)["models"])
+
+    create_comparison_groups(
+        relations,
+        how="between_param_values",
+        outdir=wd,
+        target_output="nuc_similarity",
+        prompt="e_coli_16s_no_v",
+        model="evo-1-131k-base",
+        param="temperature",
+    )
+    create_comparison_groups(
+        relations,
+        how="between_models",
+        outdir=wd,
+        target_output="nuc_similarity",
+        prompt="e_coli_16s_no_v",
+        param="temperature",
+        param_value="0.4",
+    )
+    create_comparison_groups(
+        relations,
+        how="between_models",
+        outdir=wd,
+        target_output="nuc_similarity",
+        prompts_compare=[  # TODO: make this a parameter in env yaml
+            "e_coli_16s_v1_v3",
+            "e_coli_16s_v1_v6",
+            "d_yakuba_coi_forward",
+        ],
+        model="evo-1-131k-base",
+        param="temperature",
+        param_value="0.4",
+    )
 
 
 def test_full() -> SnakeEnv:
