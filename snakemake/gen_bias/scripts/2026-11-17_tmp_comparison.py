@@ -35,34 +35,41 @@ mod = load_file_as_module("snakemake", here("snakemake", "gen_bias", "env.py"))
 with open(here("snakemake", "gen_bias", "all_models.yaml")) as f:
     model_relations = mod.model_relations(yte.process_yaml(f)["models"])
 
-# Example for gathering files to compare effect of hyperparams
-prompt = "e_coli_16s_no_v"
-model = "evo-1-131k-base"
-param = "temperature"
-gendir = here(gdir, "generated")
-files_read = {
-    k: gendir / v / f"{prompt}.csv"
-    for k, v in model_relations["model_groups"][model][param].items()
-}
-
-# Example for gathering files to compare effect of model across hyperparams
-temp_value = "0.4"
-files_read = {
-    k: gendir / v / f"{prompt}.csv"
-    for k, v in model_relations["param_groups"][param][temp_value].items()
-}
-
-# Example of gathering files to compare prompts
-prompts_compare = [  # TODO: make this a parameter in env yaml
-    prompt,
-    "e_coli_16s_v1_v3",
-    "e_coli_16s_v1_v6",
-    "d_yakuba_coi_forward",
-]
-files_read = {
-    p: gendir / model_relations["model_groups"][model][param][temp_value] / f"{p}.csv"
-    for p in prompts_compare
-}
+hyperparam_compare = mod.create_comparison_groups(
+    model_relations,
+    how="between_param_values",
+    outdir=gdir,
+    target_output="nuc_similarity",
+    prompt="e_coli_16s_no_v",
+    model="evo-1-131k-base",
+    param="temperature",
+    check_exists=False,
+)
+model_compare = mod.create_comparison_groups(
+    model_relations,
+    how="between_models",
+    outdir=gdir,
+    target_output="nuc_similarity",
+    prompt="e_coli_16s_no_v",
+    param="temperature",
+    param_value="0.4",
+    check_exists=False,
+)
+prompts_compare = mod.create_comparison_groups(
+    model_relations,
+    how="between_prompts",
+    outdir=gdir,
+    target_output="nuc_similarity",
+    prompts_compare=[
+        "e_coli_16s_v1_v3",
+        "e_coli_16s_v1_v6",
+        "d_yakuba_coi_forward",
+    ],
+    model="evo-1-131k-base",
+    param="temperature",
+    param_value="0.4",
+    check_exists=False,
+)
 
 
 def order_comparisons(
@@ -324,14 +331,63 @@ sm1 = pl.read_csv(motif_dir / "evo_t3" / "d_yakuba_coi_forward.tsv", separator="
 sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="\t")
 
 
-def motif_stats(
+# TODO: the width range for the analysis will have to be provided for each
+# motif set
+
+
+def motif_spacings(
+    df: pl.DataFrame,
+    name: str,
+    length: int,
+    width_range: tuple[int, int] = (90, 100),
+):
+    # TODO: [2026-11-30 Mon] have a look at more metrics, maybe add confidence intervals
+    totals = (
+        df.group_by("sequence_name")
+        .agg("motif_id")
+        .with_columns(
+            pl.col("motif_id").list.len().alias("n"),
+            pl.col("motif_id").list.n_unique().alias("n_unique"),
+        )
+        .drop("motif_id")
+    )
+    gcol = "sequence_name"
+    result = (
+        sm1.filter(
+            (pl.col("stop") - pl.col("start")).is_between(
+                width_range[0], width_range[1]
+            )
+        )
+        .unique([gcol, "start"])
+        .with_columns(
+            pl.col("start").rank(method="ordinal").over(gcol).alias("rank"),
+            pl.len().over(gcol).alias("N"),
+            (length / pl.len()).over(gcol).alias("mu"),
+        )
+        .sort(gcol, "rank")
+        .filter(
+            pl.col("start").shift(-1) > pl.col("stop").over(gcol)
+        )  # Remove overlaps
+        .with_columns(
+            (pl.col("start").shift(-1) - pl.col("stop")).over(gcol).alias("space")
+        )
+        .group_by(gcol)
+        .agg(
+            (((pl.col("space") - pl.col("mu")).pow(2) / (pl.col("N") - 1)).sum())
+            .pow(1 / 2)
+            .alias("sigma"),
+            pl.col("mu").first(),
+        )
+        .with_columns(cv=pl.col("sigma") / pl.col("mu"))
+    )
+    return result
+
+
+def motif_similarities(
     df: pl.DataFrame, name: str
 ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     summaries = defaultdict(list)
-    df.group_by("sequence_name").agg("motif_id").with_columns(
-        pl.col("motif_id").list.len().alias("n"),
-        pl.col("motif_id").list.n_unique().alias("n_unique"),
-    )
+
     count_mat = (
         df.select("motif_id", "sequence_name")
         .with_columns(pl.lit(1).alias("count"))
@@ -376,3 +432,15 @@ def motif_stats(
 
 # TODO: [2026-11-28 Sat] compute these and store in parquet file for plotting later.
 # You can retrieve in R either with arrow or duckdb
+
+# * Sequence similarities
+
+s_within = gdir / "nuc_similarity" / "evo2_t0" / "d_yakuba_coi_amplified-self.csv"
+s_to_prompt = (
+    gdir / "nuc_similarity" / "evo2_t0" / "d_yakuba_coi_amplified-to_prompt.csv"
+)
+
+within = pl.read_csv(s_within, n_rows=10_000)
+
+# TODO: straightforward comparison here, just compute statistics on the similarity
+# distribution and plot them
