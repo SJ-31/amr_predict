@@ -237,6 +237,8 @@ class SnakeEnv:
     parasail: ParasailParams = field(factory=ParasailParams)
     resource_mappings: dict[str, str] = field(factory=dict)
     prompts: list[str] = field(init=False, factory=list)
+    prompts_to_compare: dict[str, list[str]] = field(factory=dict)
+    hyperparam_blacklist: list[str] = field(factory=list)
     prompt2data: dict[str, dict] = field(init=False, factory=dict)
 
     def __attrs_post_init__(self):
