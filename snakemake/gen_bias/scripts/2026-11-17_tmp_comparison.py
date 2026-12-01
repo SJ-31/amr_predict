@@ -198,9 +198,9 @@ def compare_descriptors(
     for df, n in zip(dfs, names):
         descriptors |= set(df.columns) - {"id"}
         orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
-        assert orig.height == 1, (
-            "There should only be one measure for the original prompt."
-        )
+        assert (
+            orig.height == 1
+        ), "There should only be one measure for the original prompt."
         vals = orig.drop("id").row(0, named=True)
         oris[n] = vals
         df = df.with_columns(pl.lit(n).alias("name"))
@@ -335,13 +335,40 @@ sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="
 # motif set
 
 
+def cv_spacing_ci(
+    N: int, L: int, seed: int | None = None, n_sample: int = 100, level: float = 0.975
+) -> tuple[float, float]:
+    """
+    For spacing data, compute the confidence interval
+    for the coefficient of variation [1]
+
+    References
+    ----------
+    [1] https://doi.org/10.1016/j.jsg.2023.104830
+
+    """
+    rng = np.random.default_rng(seed)
+    samples = rng.integers(1, L, (n_sample, N))
+    diffs = np.diff(np.sort(samples, axis=1), axis=1)
+    cv = diffs.std(axis=1) / diffs.mean(axis=1)
+    std = cv.std()
+    mu = cv.mean()
+    return stats.norm.ppf(1 - level, loc=mu, scale=std), stats.norm.ppf(
+        level, loc=mu, scale=std
+    )
+
+
 def motif_spacings(
     df: pl.DataFrame,
     name: str,
     length: int,
     width_range: tuple[int, int] = (90, 100),
+    allowed_motifs: set[str] | None = None,
+    seed: int | None = None,
+    n_sample: int = 100,
+    level: float = 0.975,
 ):
-    # TODO: [2026-11-30 Mon] have a look at more metrics, maybe add confidence intervals
+    # TODO: [2026-11-30 Mon] have a look at more metrics
     totals = (
         df.group_by("sequence_name")
         .agg("motif_id")
@@ -352,8 +379,19 @@ def motif_spacings(
         .drop("motif_id")
     )
     gcol = "sequence_name"
-    result = (
-        sm1.filter(
+    if allowed_motifs:
+        df = df.filter(
+            pl.col("motif_id").is_in(allowed_motifs)
+            | pl.col("motif_alt_id").is_in(allowed_motifs)
+        )
+    end_spacings = (
+        df.select(gcol)
+        .unique()
+        .with_columns(pl.lit(1).alias("start"), pl.lit(length).alias("stop"))
+    )
+    df = pl.concat([df, end_spacings], how="diagonal_relaxed")
+    spacing_df = (
+        df.filter(
             (pl.col("stop") - pl.col("start")).is_between(
                 width_range[0], width_range[1]
             )
@@ -377,10 +415,25 @@ def motif_spacings(
             .pow(1 / 2)
             .alias("sigma"),
             pl.col("mu").first(),
+            pl.col("N").first(),
         )
         .with_columns(cv=pl.col("sigma") / pl.col("mu"))
     )
-    return result
+    cis = [
+        cv_spacing_ci(row["N"], length, seed, n_sample=n_sample, level=level)
+        for row in spacing_df.iter_rows(named=True)
+    ]
+    ci_df = pl.DataFrame(np.array(cis)).rename(
+        {"column_0": "left_ci", "column_1": "right_ci"}
+    )
+    spacing_df = pl.concat([spacing_df, ci_df], how="horizontal").with_columns(
+        significant=(pl.col("cv") > pl.col("right_ci"))
+        | (pl.col("cv") < pl.col("left_ci"))
+    )
+    return spacing_df
+
+
+motif_spacings(sm1, "foo", 650, (10, 20))
 
 
 def motif_similarities(
@@ -400,9 +453,9 @@ def motif_similarities(
         "braycurtis",
     )
     orig = count_mat.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))
-    assert orig.height == 0 or orig.height == 1, (
-        "There should only be one non-generated sequence in the set"
-    )
+    assert (
+        orig.height == 0 or orig.height == 1
+    ), "There should only be one non-generated sequence in the set"
     if orig.height == 1:
         orig_vec = orig.drop("sequence_name")
     else:
