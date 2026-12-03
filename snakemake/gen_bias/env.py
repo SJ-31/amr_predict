@@ -253,9 +253,9 @@ class SnakeEnv:
             assert db.exists(), f"mmseqs2 database '{db}' doesn't exist"
         assert self.taxonkit_db.exists()
         for file in ("names", "nodes", "delnodes", "merged"):
-            assert (self.taxonkit_db / f"{file}.dmp").exists(), (
-                f"Error: {file}.dmp is missing from taxonkit database"
-            )
+            assert (
+                self.taxonkit_db / f"{file}.dmp"
+            ).exists(), f"Error: {file}.dmp is missing from taxonkit database"
         if not self.taxonomy_pkl.exists():
             g = digraph_from_nodes(self.taxonkit_db / "nodes.dmp")
             with open(self.taxonomy_pkl, "wb") as f:
@@ -335,9 +335,9 @@ class SnakeEnv:
     @classmethod
     def new(cls, data: str | dict, with_yte: bool = True) -> SnakeEnv:
         if isinstance(data, str):
-            assert Path(data).exists() and data.endswith(".yaml"), (
-                "Must pass a yaml file"
-            )
+            assert Path(data).exists() and data.endswith(
+                ".yaml"
+            ), "Must pass a yaml file"
             with open(data, "r") as f:
                 data = process_yaml(f) if with_yte else yaml.safe_load(f)
                 return cattrs.structure(data, SnakeEnv)
@@ -427,17 +427,17 @@ def create_comparison_groups(
     """
     o: Path = outdir / target_output
     if how == "between_param_values":
-        assert model is not None and prompt is not None and param is not None, (
-            "The prompt, model, parameter group must be given when comparing across hyperparameters"
-        )
+        assert (
+            model is not None and prompt is not None and param is not None
+        ), "The prompt, model, parameter group must be given when comparing across hyperparameters"
         result = {
             k: o / v / f"{prefix}{prompt}{suffix}.csv"
             for k, v in relations["model_groups"][model][param].items()
         }
     elif how == "between_models":
-        assert param_value is not None and prompt is not None and param is not None, (
-            "The prompt, parameter value, parameter group must be given when comparing across models"
-        )
+        assert (
+            param_value is not None and prompt is not None and param is not None
+        ), "The prompt, parameter value, parameter group must be given when comparing across models"
         result = {
             k: o / v / f"{prompt}.csv"
             for k, v in relations["param_groups"][param][param_value].items()
@@ -448,16 +448,14 @@ def create_comparison_groups(
             and prompts_compare is not None
             and param is not None
             and model is not None
-        ), (
-            "The prompts to compare, parameter value, parameter group must be given when comparing across prompts"
-        )
+        ), "The prompts to compare, parameter value, parameter group must be given when comparing across prompts"
         result = {
             p: o / relations["model_groups"][model][param][param_value] / f"{p}.csv"
             for p in prompts_compare
         }
-    assert not check_exists or all(v[1].exists() for v in result.items()), (
-        "Not all files exist"
-    )
+    if check_exists:
+        for k, v in result.items():
+            assert v.exists(), f"file {v} does not exist"
     return result
 
 

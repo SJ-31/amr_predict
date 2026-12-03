@@ -7,7 +7,6 @@ __definitions__:
   - testdir = here() / "tests"
 
 n: 4
-meta: ?str(testdir / "data"/ "gen_prefixes.csv")
 outdir: ?f"{remote}/tests/gen_bias"
 taxdb: ?f"{remote}/mmseqs2/db_test/nt"
 

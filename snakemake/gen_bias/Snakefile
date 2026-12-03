@@ -40,9 +40,8 @@ rule all:
     input:
         *OUTPUTS["generated"],
         *OUTPUTS["motifs"],
-        # *OUTPUTS["taxonomy_mmseqs"],
+        *OUTPUTS["taxonomy_mmseqs"],
         *OUTPUTS["taxonomy_k2"],
-        # BUG: [2026-10-13 Tue] need to fix this to be faster
         *OUTPUTS["nuc_similarity"],
         *OUTPUTS["aa_similarity"],
         *OUTPUTS["protein_descriptors"],
