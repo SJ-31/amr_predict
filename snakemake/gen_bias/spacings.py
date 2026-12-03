@@ -1,0 +1,244 @@
+#!/usr/bin/env ipython
+
+import numpy as np
+import polars as pl
+from numba import jit
+from pyhere import here
+from scipy import stats
+
+gdir = here("data", "remote", "2026-09-16_gen_bias")
+
+motif_dir = gdir / "motifs"
+
+sm1 = pl.read_csv(motif_dir / "evo_t3" / "d_yakuba_coi_forward.tsv", separator="\t")
+sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="\t")
+
+# TODO: clean this up and move into notes
+
+
+def spacings_cv_ci(
+    N: int, L: int, seed: int | None = None, n_sample: int = 100, level: float = 0.975
+) -> tuple[float, float]:
+    """
+    For spacing data, compute the confidence interval
+    for the coefficient of variation [1]
+
+    References
+    ----------
+    [1] https://doi.org/10.1016/j.jsg.2023.104830
+
+    """
+    rng = np.random.default_rng(seed)
+    samples = rng.integers(1, L, (n_sample, N))
+    diffs = np.diff(np.sort(samples, axis=1), axis=1)
+    cv = diffs.std(axis=1) / diffs.mean(axis=1)
+    std = cv.std()
+    mu = cv.mean()
+    return stats.norm.ppf(1 - level, loc=mu, scale=std), stats.norm.ppf(
+        level, loc=mu, scale=std
+    )
+
+
+@jit(nopython=True)
+def _get_distances(intervals):  # int64 array of shape (m, 2), rows are (start, width)
+    m = intervals.shape[0]
+    n = m * (m - 1) // 2
+    distances = np.empty(n, dtype=np.int64)
+    k = 0
+    for i in range(m):
+        for j in range(i + 1, m):
+            if intervals[i, 0] <= intervals[j, 0]:
+                first, sec = i, j
+            else:
+                first, sec = j, i
+            distances[k] = intervals[sec, 0] - intervals[first, 0] - intervals[first, 1]
+            k += 1
+    return distances
+
+
+@jit(nopython=True)
+def _corr_sum(scales, distances):
+    result = np.empty(len(scales), dtype=np.int64)
+    for i, scale in enumerate(scales):
+        count = (distances < scale).sum()
+        result[i] = count
+    return result
+
+
+def corr_sum_count(
+    df: pl.DataFrame,
+    L: int,
+    length_scales: np.ndarray,
+    start_col: str = "start",
+    end_col: str = "end",
+    width_range: tuple[int, int] | None = None,
+    weighted: bool = False,
+) -> pl.DataFrame:
+    """
+    Compute the normalized correlation sum and count [1]
+
+    Returns
+    -------
+
+
+    References
+    ----------
+    [1] https://doi.org/10.1016/j.jsg.2017.06.012
+    """
+    n = df.height
+    df = df.with_columns(width=pl.col(end_col) - pl.col(start_col)).select(
+        start_col, "width"
+    )
+    if width_range:
+        df = df.filter(pl.col("width").is_between(width_range[0], width_range[1]))
+    distances = _get_distances(df.to_numpy())
+    corr_sum = _corr_sum(length_scales, distances) * (2 / (n * (n - 1)))
+    corr_sum_rand = (length_scales / L) * (2 - (length_scales / L))
+    corr_sum_norm = corr_sum / corr_sum_rand
+    corr_count = np.diff(corr_sum)
+    corr_count_rand = (np.diff(length_scales) / L) * (
+        2 - (np.cumsum(length_scales)[1:] / L)
+    )
+    corr_count_norm = corr_count / corr_count_rand
+    return pl.DataFrame(
+        {
+            "scale": length_scales,
+            "corr_sum": corr_sum,
+            "corr_sum_rand": corr_sum_rand,
+            "corr_sum_norm": corr_sum_norm,
+            "corr_count": np.insert(corr_count, 0, np.nan),
+            "corr_count_rand": np.insert(corr_count_rand, 0, np.nan),
+            "corr_count_norm": np.insert(corr_count_norm, 0, np.nan),
+        }
+    )
+
+
+res = corr_sum_count(
+    sm1.filter(pl.col("sequence_name") == "evo_t3|686"),
+    end_col="stop",
+    L=650,
+    length_scales=np.linspace(1, 500),
+)
+
+
+def spacings_cv(
+    df: pl.DataFrame,
+    start_col: str = "start",
+    end_col: str = "stop",
+    length_col: str = "length",
+    grouping_col: str = "",
+    width_range: tuple[int, int] = (90, 100),
+    seed: int | None = None,
+    n_sample: int = 100,
+    level: float = 0.975,
+) -> pl.DataFrame:
+    """
+    Compute the Coefficient of Variation for a set of 1D spatial
+    events.
+    The spacing between consecutive events A, B
+    is taken to be the width between
+    the stop of A, and the start of B
+
+    Parameters
+    ----------
+    level : float
+        Confidence level at which to compute the confidence interval
+    """
+    if not grouping_col:
+        df = df.with_columns(group=pl.lit(1))
+        grouping_col = "group"
+        had_groups: bool = False
+    else:
+        had_groups = True
+    if (
+        df.group_by(grouping_col)
+        .agg(pl.col(length_col))
+        .with_columns(pl.col(length_col).list.n_unique())[length_col]
+        > 1
+    ).any():
+        raise ValueError("Each group should have the same lengths")
+    df = df.select(start_col, end_col, length_col, grouping_col)
+    end_spacings = (
+        df.select(grouping_col, length_col)
+        .unique()
+        .with_columns(pl.lit(1).alias(start_col))
+        .rename({length_col: end_col})
+    )
+    df = (
+        pl.concat([df, end_spacings], how="diagonal_relaxed")
+        .filter(
+            (pl.col(end_col) - pl.col(start_col)).is_between(
+                width_range[0], width_range[1]
+            )
+        )
+        .unique([grouping_col, start_col])
+        .with_columns(
+            pl.col(start_col).rank(method="ordinal").over(grouping_col).alias("rank"),
+            pl.len().over(grouping_col).alias("N"),
+            (pl.col(length_col) / pl.len()).over(grouping_col).alias("mu"),
+        )
+        .sort(grouping_col, "rank")
+        .filter(
+            pl.col(start_col).shift(-1) > pl.col(end_col).over(grouping_col)
+        )  # Remove overlaps
+        .with_columns(
+            (pl.col(start_col).shift(-1) - pl.col(end_col))
+            .over(grouping_col)
+            .alias("space")
+        )
+        .group_by(grouping_col)
+        .agg(
+            (((pl.col("space") - pl.col("mu")).pow(2) / (pl.col("N") - 1)).sum())
+            .pow(1 / 2)
+            .alias("sigma"),
+            pl.col("mu").first(),
+            pl.col("N").first(),
+            pl.col("length").first(),
+        )
+        .with_columns(cv=pl.col("sigma") / pl.col("mu"))
+    )
+    cis = [
+        spacings_cv_ci(row["N"], row[length_col], seed, n_sample=n_sample, level=level)
+        for row in df.iter_rows(named=True)
+    ]
+    ci_df = pl.DataFrame(np.array(cis), schema=["left_ci", "right_ci"])
+    df = pl.concat([df, ci_df], how="horizontal").with_columns(
+        significant=(pl.col("cv") > pl.col("right_ci"))
+        | (pl.col("cv") < pl.col("left_ci"))
+    )
+    if not had_groups:
+        df = df.drop(grouping_col)
+    return df
+
+
+def motif_spacings(
+    df: pl.DataFrame,
+    name: str,
+    length: int,
+    width_range: tuple[int, int] = (90, 100),
+    allowed_motifs: set[str] | None = None,
+    seed: int | None = None,
+    n_sample: int = 100,
+    level: float = 0.975,
+):
+    if allowed_motifs:
+        df = df.filter(
+            pl.col("motif_id").is_in(allowed_motifs)
+            | pl.col("motif_alt_id").is_in(allowed_motifs)
+        )
+    cv_results = spacings_cv(
+        df.with_columns(pl.lit(length).alias("length")),
+        start_col="start",
+        end_col="stop",
+        grouping_col="sequence_name",
+        length_col="length",
+        level=level,
+        n_sample=n_sample,
+        width_range=width_range,
+        seed=seed,
+    )
+
+    return cv_results
+
+
+df = motif_spacings(sm1, "foo", 650, (10, 20))

@@ -333,6 +333,8 @@ sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="
 
 # TODO: the width range for the analysis will have to be provided for each
 # motif set
+# TODO: the width range for the analysis will have to be provided for each
+# motif set
 
 
 def cv_spacing_ci(
@@ -358,82 +360,21 @@ def cv_spacing_ci(
     )
 
 
-def motif_spacings(
-    df: pl.DataFrame,
-    name: str,
-    length: int,
-    width_range: tuple[int, int] = (90, 100),
-    allowed_motifs: set[str] | None = None,
-    seed: int | None = None,
-    n_sample: int = 100,
-    level: float = 0.975,
+# TODO: can speed up in numba
+# TODO: finish reading NCC, it seems promising
+# will be the last thing you implement for this
+distances = []
+for pair in itertools.combinations(
+    sm1.filter(pl.col("sequence_name") == "evo_t3|686")
+    .with_columns(width=pl.col("stop") - pl.col("start"))
+    .select("start", "width")
+    .iter_rows(),
+    2,
 ):
-    # TODO: [2026-11-30 Mon] have a look at more metrics
-    totals = (
-        df.group_by("sequence_name")
-        .agg("motif_id")
-        .with_columns(
-            pl.col("motif_id").list.len().alias("n"),
-            pl.col("motif_id").list.n_unique().alias("n_unique"),
-        )
-        .drop("motif_id")
-    )
-    gcol = "sequence_name"
-    if allowed_motifs:
-        df = df.filter(
-            pl.col("motif_id").is_in(allowed_motifs)
-            | pl.col("motif_alt_id").is_in(allowed_motifs)
-        )
-    end_spacings = (
-        df.select(gcol)
-        .unique()
-        .with_columns(pl.lit(1).alias("start"), pl.lit(length).alias("stop"))
-    )
-    df = pl.concat([df, end_spacings], how="diagonal_relaxed")
-    spacing_df = (
-        df.filter(
-            (pl.col("stop") - pl.col("start")).is_between(
-                width_range[0], width_range[1]
-            )
-        )
-        .unique([gcol, "start"])
-        .with_columns(
-            pl.col("start").rank(method="ordinal").over(gcol).alias("rank"),
-            pl.len().over(gcol).alias("N"),
-            (length / pl.len()).over(gcol).alias("mu"),
-        )
-        .sort(gcol, "rank")
-        .filter(
-            pl.col("start").shift(-1) > pl.col("stop").over(gcol)
-        )  # Remove overlaps
-        .with_columns(
-            (pl.col("start").shift(-1) - pl.col("stop")).over(gcol).alias("space")
-        )
-        .group_by(gcol)
-        .agg(
-            (((pl.col("space") - pl.col("mu")).pow(2) / (pl.col("N") - 1)).sum())
-            .pow(1 / 2)
-            .alias("sigma"),
-            pl.col("mu").first(),
-            pl.col("N").first(),
-        )
-        .with_columns(cv=pl.col("sigma") / pl.col("mu"))
-    )
-    cis = [
-        cv_spacing_ci(row["N"], length, seed, n_sample=n_sample, level=level)
-        for row in spacing_df.iter_rows(named=True)
-    ]
-    ci_df = pl.DataFrame(np.array(cis)).rename(
-        {"column_0": "left_ci", "column_1": "right_ci"}
-    )
-    spacing_df = pl.concat([spacing_df, ci_df], how="horizontal").with_columns(
-        significant=(pl.col("cv") > pl.col("right_ci"))
-        | (pl.col("cv") < pl.col("left_ci"))
-    )
-    return spacing_df
-
-
-motif_spacings(sm1, "foo", 650, (10, 20))
+    pair_sort = sorted(pair, key=lambda x: x[0])
+    first, sec = pair_sort
+    distance = sec[0] - first[1] - first[0]
+    distances.append(distance)
 
 
 def motif_similarities(
@@ -497,3 +438,5 @@ within = pl.read_csv(s_within, n_rows=10_000)
 
 # TODO: straightforward comparison here, just compute statistics on the similarity
 # distribution and plot them
+# but can also cluster sequences using by pairwise similarities
+# visualizing with PCOA or something like that
