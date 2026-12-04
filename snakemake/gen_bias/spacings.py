@@ -16,6 +16,58 @@ sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="
 # TODO: clean this up and move into notes
 
 
+@jit(nopython=True)
+def _remove_one_overlap(arr):
+    result = np.repeat(True, len(arr))
+    sec = arr["_end"]
+    fail = arr["_start"] < np.insert(sec[:-1], 0, -1)
+    if not fail.any():
+        return False, result
+    first_loc = np.argwhere(fail).min()
+    result[first_loc] = False
+    return True, result
+
+
+@jit(nopython=True)
+def _remove_overlaps(arr):
+    """
+    Iteratively remove overlaps from `df`
+
+    Notes
+    -----
+    This must be carried out iteratively because otherwise we may
+    remove rows that are only considered overlapping because of an
+    "linking" overlapping row
+    """
+    removed, mask = _remove_one_overlap(arr)
+    arr = arr[mask]
+    while removed:
+        removed, mask = _remove_one_overlap(arr)
+        arr = arr[mask]
+    return arr
+
+
+def remove_overlaps(
+    df: pl.DataFrame,
+    group: str | None = None,
+    start_col: str = "start",
+    end_col: str = "end",
+) -> pl.DataFrame:
+    rn = {start_col: "_start", end_col: "_end"}
+    rn_back = {"_start": start_col, "_end": end_col}
+    if not group:
+        arr = df.sort(start_col).rename(rn).to_numpy(structured=True)
+        removed = _remove_overlaps(arr)
+        return pl.DataFrame(removed).rename(rn_back)
+    result = []
+    for g, g_df in df.sort(group, start_col).group_by(group):
+        res = _remove_overlaps(g_df.drop(group).rename(rn).to_numpy(structured=True))
+        result.append(
+            pl.DataFrame(res).with_columns(pl.lit(g[0]).alias(group)).rename(rn_back)
+        )
+    return pl.concat(result)
+
+
 def spacings_cv_ci(
     N: int, L: int, seed: int | None = None, n_sample: int = 100, level: float = 0.975
 ) -> tuple[float, float]:
@@ -87,10 +139,13 @@ def corr_sum_count(
     """
     n = df.height
     df = df.with_columns(width=pl.col(end_col) - pl.col(start_col)).select(
-        start_col, "width"
+        start_col, "width", end_col
     )
     if width_range:
         df = df.filter(pl.col("width").is_between(width_range[0], width_range[1]))
+    df = remove_overlaps(df, group=None, start_col=start_col, end_col=end_col).drop(
+        end_col
+    )
     distances = _get_distances(df.to_numpy())
     corr_sum = _corr_sum(length_scales, distances) * (2 / (n * (n - 1)))
     corr_sum_rand = (length_scales / L) * (2 - (length_scales / L))
@@ -172,15 +227,13 @@ def spacings_cv(
             )
         )
         .unique([grouping_col, start_col])
+        .pipe(remove_overlaps, grouping_col, start_col, end_col)
         .with_columns(
             pl.col(start_col).rank(method="ordinal").over(grouping_col).alias("rank"),
             pl.len().over(grouping_col).alias("N"),
             (pl.col(length_col) / pl.len()).over(grouping_col).alias("mu"),
         )
         .sort(grouping_col, "rank")
-        .filter(
-            pl.col(start_col).shift(-1) > pl.col(end_col).over(grouping_col)
-        )  # Remove overlaps
         .with_columns(
             (pl.col(start_col).shift(-1) - pl.col(end_col))
             .over(grouping_col)
@@ -242,3 +295,16 @@ def motif_spacings(
 
 
 df = motif_spacings(sm1, "foo", 650, (10, 20))
+
+
+def test_remove_overlaps():
+    overlap_df = pl.DataFrame({"start": [1, 5, 10, 15, 20], "end": [8, 13, 12, 19, 25]})
+    ovdf2 = pl.DataFrame(
+        {
+            "start": [1, 5, 10, 15, 20] + [2, 7, 8, 11, 14],
+            "end": [8, 13, 12, 19, 25] + [9, 10, 9, 13, 17],
+            "group": ["a", "a", "a", "a", "a"] + ["b", "b", "b", "b", "b"],
+        }
+    )
+    result = pl.DataFrame({"start": [1, 10, 15, 20], "end": [8, 12, 19, 25]})
+    assert remove_overlaps(overlap_df) == result
