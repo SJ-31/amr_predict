@@ -360,23 +360,6 @@ def cv_spacing_ci(
     )
 
 
-# TODO: can speed up in numba
-# TODO: finish reading NCC, it seems promising
-# will be the last thing you implement for this
-distances = []
-for pair in itertools.combinations(
-    sm1.filter(pl.col("sequence_name") == "evo_t3|686")
-    .with_columns(width=pl.col("stop") - pl.col("start"))
-    .select("start", "width")
-    .iter_rows(),
-    2,
-):
-    pair_sort = sorted(pair, key=lambda x: x[0])
-    first, sec = pair_sort
-    distance = sec[0] - first[1] - first[0]
-    distances.append(distance)
-
-
 def motif_similarities(
     df: pl.DataFrame, name: str
 ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:

@@ -13,11 +13,9 @@ motif_dir = gdir / "motifs"
 sm1 = pl.read_csv(motif_dir / "evo_t3" / "d_yakuba_coi_forward.tsv", separator="\t")
 sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="\t")
 
-# TODO: clean this up and move into notes
-
 
 @jit(nopython=True)
-def _remove_one_overlap(arr):
+def _drop_one_overlap(arr):
     result = np.repeat(True, len(arr))
     sec = arr["_end"]
     fail = arr["_start"] < np.insert(sec[:-1], 0, -1)
@@ -29,9 +27,9 @@ def _remove_one_overlap(arr):
 
 
 @jit(nopython=True)
-def _remove_overlaps(arr):
+def _drop_overlaps(arr):
     """
-    Iteratively remove overlaps from `df`
+    Iteratively drop overlapping rows from `df`, keeping the first
 
     Notes
     -----
@@ -39,15 +37,15 @@ def _remove_overlaps(arr):
     remove rows that are only considered overlapping because of an
     "linking" overlapping row
     """
-    removed, mask = _remove_one_overlap(arr)
+    dropped, mask = _drop_one_overlap(arr)
     arr = arr[mask]
-    while removed:
-        removed, mask = _remove_one_overlap(arr)
+    while dropped:
+        dropped, mask = _drop_one_overlap(arr)
         arr = arr[mask]
     return arr
 
 
-def remove_overlaps(
+def drop_overlaps(
     df: pl.DataFrame,
     group: str | None = None,
     start_col: str = "start",
@@ -57,11 +55,11 @@ def remove_overlaps(
     rn_back = {"_start": start_col, "_end": end_col}
     if not group:
         arr = df.sort(start_col).rename(rn).to_numpy(structured=True)
-        removed = _remove_overlaps(arr)
-        return pl.DataFrame(removed).rename(rn_back)
+        dropped = _drop_overlaps(arr)
+        return pl.DataFrame(dropped).rename(rn_back)
     result = []
     for g, g_df in df.sort(group, start_col).group_by(group):
-        res = _remove_overlaps(g_df.drop(group).rename(rn).to_numpy(structured=True))
+        res = _drop_overlaps(g_df.drop(group).rename(rn).to_numpy(structured=True))
         result.append(
             pl.DataFrame(res).with_columns(pl.lit(g[0]).alias(group)).rename(rn_back)
         )
@@ -117,7 +115,10 @@ def _corr_sum(scales, distances):
     return result
 
 
-def corr_sum_count(
+# TODO: choose the length scales from a param
+
+
+def spatial_correlation(
     df: pl.DataFrame,
     L: int,
     length_scales: np.ndarray,
@@ -125,27 +126,38 @@ def corr_sum_count(
     end_col: str = "end",
     width_range: tuple[int, int] | None = None,
     weighted: bool = False,
+    drop_overlapping: bool = False,
 ) -> pl.DataFrame:
     """
     Compute the normalized correlation sum and count [1]
+    The latter (NCC) is also known as the spatial correlation
+
+    Parameters
+    ----------
+    drop_overlapping : bool
+        Whether to drop overlapping events before computing NCC
+        Recommended if overlapping events don't make sense
 
     Returns
     -------
-
+    DataFrame of CS, CC, NCS, NCC, and their expected values at each
+    length scale.
 
     References
     ----------
     [1] https://doi.org/10.1016/j.jsg.2017.06.012
     """
     n = df.height
-    df = df.with_columns(width=pl.col(end_col) - pl.col(start_col)).select(
-        start_col, "width", end_col
+    df = (
+        df.with_columns(width=pl.col(end_col) - pl.col(start_col))
+        .select(start_col, "width", end_col)
+        .sort(start_col)
     )
     if width_range:
         df = df.filter(pl.col("width").is_between(width_range[0], width_range[1]))
-    df = remove_overlaps(df, group=None, start_col=start_col, end_col=end_col).drop(
-        end_col
-    )
+    if drop_overlapping:
+        df = drop_overlaps(df, group=None, start_col=start_col, end_col=end_col)
+    df = df.drop(end_col)
     distances = _get_distances(df.to_numpy())
     corr_sum = _corr_sum(length_scales, distances) * (2 / (n * (n - 1)))
     corr_sum_rand = (length_scales / L) * (2 - (length_scales / L))
@@ -158,21 +170,22 @@ def corr_sum_count(
     return pl.DataFrame(
         {
             "scale": length_scales,
-            "corr_sum": corr_sum,
-            "corr_sum_rand": corr_sum_rand,
-            "corr_sum_norm": corr_sum_norm,
-            "corr_count": np.insert(corr_count, 0, np.nan),
-            "corr_count_rand": np.insert(corr_count_rand, 0, np.nan),
-            "corr_count_norm": np.insert(corr_count_norm, 0, np.nan),
+            "cs": corr_sum,
+            "cs_rand": corr_sum_rand,
+            "ncs": corr_sum_norm,
+            "cc": np.insert(corr_count, 0, np.nan),
+            "cc_rand": np.insert(corr_count_rand, 0, np.nan),
+            "ncc": np.insert(corr_count_norm, 0, np.nan),
         }
     )
 
 
-res = corr_sum_count(
+res = spatial_correlation(
     sm1.filter(pl.col("sequence_name") == "evo_t3|686"),
     end_col="stop",
     L=650,
     length_scales=np.linspace(1, 500),
+    drop_overlapping=True,
 )
 
 
@@ -226,8 +239,8 @@ def spacings_cv(
                 width_range[0], width_range[1]
             )
         )
+        .pipe(drop_overlaps, grouping_col, start_col, end_col)
         .unique([grouping_col, start_col])
-        .pipe(remove_overlaps, grouping_col, start_col, end_col)
         .with_columns(
             pl.col(start_col).rank(method="ordinal").over(grouping_col).alias("rank"),
             pl.len().over(grouping_col).alias("N"),
@@ -266,19 +279,21 @@ def spacings_cv(
 
 def motif_spacings(
     df: pl.DataFrame,
-    name: str,
     length: int,
     width_range: tuple[int, int] = (90, 100),
+    length_scales: np.ndarray | None = None,
     allowed_motifs: set[str] | None = None,
     seed: int | None = None,
     n_sample: int = 100,
     level: float = 0.975,
+    min_motifs: int = 10,
 ):
     if allowed_motifs:
         df = df.filter(
             pl.col("motif_id").is_in(allowed_motifs)
             | pl.col("motif_alt_id").is_in(allowed_motifs)
         )
+    length_scales = length_scales or np.linspace(1, length, num=100)
     cv_results = spacings_cv(
         df.with_columns(pl.lit(length).alias("length")),
         start_col="start",
@@ -290,21 +305,23 @@ def motif_spacings(
         width_range=width_range,
         seed=seed,
     )
+    spatial_tmp = []
+    for g, g_df in df.group_by("sequence_name"):
+        if g_df.height < min_motifs:
+            continue
+        corr = spatial_correlation(
+            g_df,
+            L=length,
+            length_scales=length_scales,
+            start_col="start",
+            end_col="stop",
+            width_range=width_range,
+        ).with_columns(pl.lit(g[0]).alias("sequence_name"))
+        spatial_tmp.append(corr)
 
-    return cv_results
+    spatial_corr = pl.concat(spatial_tmp)
+    return cv_results, spatial_corr
 
 
-df = motif_spacings(sm1, "foo", 650, (10, 20))
-
-
-def test_remove_overlaps():
-    overlap_df = pl.DataFrame({"start": [1, 5, 10, 15, 20], "end": [8, 13, 12, 19, 25]})
-    ovdf2 = pl.DataFrame(
-        {
-            "start": [1, 5, 10, 15, 20] + [2, 7, 8, 11, 14],
-            "end": [8, 13, 12, 19, 25] + [9, 10, 9, 13, 17],
-            "group": ["a", "a", "a", "a", "a"] + ["b", "b", "b", "b", "b"],
-        }
-    )
-    result = pl.DataFrame({"start": [1, 10, 15, 20], "end": [8, 12, 19, 25]})
-    assert remove_overlaps(overlap_df) == result
+def test_motif_spacing():
+    df = motif_spacings(sm1, 650, (10, 20))
