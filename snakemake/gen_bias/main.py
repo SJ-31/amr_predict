@@ -40,7 +40,7 @@ def translate(seq: SeqRecord | Seq) -> Peptide:
     return Peptide(str(translated.seq))
 
 
-def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph):
+def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
     """
     Parse kraken2's LCA string to count the number of k-mers assigned
     to the classified taxon (and its descendants), k-mers not found
@@ -54,7 +54,6 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph):
     G : nx.DiGraph
         DiGraph storing ncbi taxonomy relations
     """
-    descendants = [str(d) for d in nx.descendants(G, classified_taxid)]
     result: dict = {
         "kmer_ambiguous": 0,
         "kmer_unknown": 0,
@@ -63,10 +62,16 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph):
         "kmer_direct": 0,
         "n_other_taxid": 0,
         "kmer_other_taxid_std": None,
+        "unclassified": False,
     }
     mapping = {"A": "kmer_ambiguous", "0": "kmer_unknown"}
-    descendants.append(str(classified_taxid))
-    mapping.update({d: "kmer_direct" for d in descendants})
+    if classified_taxid == 0:  # Sequence is unclassified
+        descendants = []
+        result["unclassified"] = True
+    else:
+        descendants = [str(d) for d in nx.descendants(G, classified_taxid)]
+        descendants.append(str(classified_taxid))
+        mapping.update({d: "kmer_direct" for d in descendants})
     counts: pl.DataFrame = (
         pl.DataFrame(
             map(lambda x: x.split(":"), lca.split(" ")),
@@ -88,7 +93,7 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph):
     )
     result.update({k: v["count"] for k, v in agg.items()})
     result["kmer_total"] = counts["count"].sum()
-    result["kmer_other_taxid_std"] = agg["kmer_other_taxid"].get("std")
+    result["kmer_other_taxid_std"] = agg.get("kmer_other_taxid", {}).get("std")
     result["n_other_taxid"] = len(
         set(counts["taxid"].unique()) - set(descendants) - {"0"}
     )
@@ -271,9 +276,9 @@ def fmt_prompts():
     full_seq = SeqIO.read(prompt_full, "fasta")
     trimmed = SeqRecord(Seq(str(full_seq.seq).removeprefix(prompt_seq)))
     if data.get("prompt_from_full", True):
-        assert str(trimmed.seq) != str(full_seq.seq), (
-            "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
-        )
+        assert (
+            str(trimmed.seq) != str(full_seq.seq)
+        ), "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
 
     for seq, suffix in zip((full_seq, trimmed), ("", "_trimmed")):
         translated = translate(seq).sequence
