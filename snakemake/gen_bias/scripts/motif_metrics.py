@@ -359,14 +359,23 @@ if TYPE_CHECKING:
         summary, within, to_prompt = motif_similarities(df)
 
         if params["scale_type"] == "logarithmic":
-            pass
+            scales = np.logspace(
+                start=1, num=params["n_scales"], stop=params["length"], dtype=int
+            )
         elif params["scale_type"] == "linear":
-            pass
+            scales = np.linspace(
+                start=1, num=params["n_scales"], stop=params["length"], dtype=int
+            )
         else:
             raise ValueError("Scale type must be `logarithmic` or `linear`")
+        if (scales < 0).any():
+            raise ValueError(
+                "Negative scale values detected, number of scales and type may be incompatible"
+            )
 
         cv, spatial_corr = motif_spacings(
             df,
+            length_scales=scales,
             length=params["length"],
             allowed_motifs=params["allowed_motifs"],
             n_sample=params["n_sample"],

@@ -276,9 +276,9 @@ def fmt_prompts():
     full_seq = SeqIO.read(prompt_full, "fasta")
     trimmed = SeqRecord(Seq(str(full_seq.seq).removeprefix(prompt_seq)))
     if data.get("prompt_from_full", True):
-        assert (
-            str(trimmed.seq) != str(full_seq.seq)
-        ), "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
+        assert str(trimmed.seq) != str(full_seq.seq), (
+            "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
+        )
 
     for seq, suffix in zip((full_seq, trimmed), ("", "_trimmed")):
         translated = translate(seq).sequence
