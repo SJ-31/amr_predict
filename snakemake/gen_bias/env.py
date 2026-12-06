@@ -162,6 +162,19 @@ class ModelParams:
 
 
 @define
+class MotifMetrics:
+    scale_type: Literal["linear", "logarithmic"]
+    min_motifs: int  # Minimum number of motifs for a sequence to be considered for
+    # spatial analysis
+    n_scales: int  # Number of scales for spatial correlation
+    n_sample: int = (
+        100  # Number of samples for generating spatial coefficient of variation (CV)
+    )
+    # confidence interval
+    confidence_level: float = 0.975  # Confdence level for spatial CV
+
+
+@define
 class FindMotifs:
     default: str
     thresh: float = 1e-5
@@ -213,6 +226,7 @@ class SnakeEnv:
     resources: dict = field(validator=validators.instance_of(dict))
     n: int
     fimo: FindMotifs
+    motif_metrics: MotifMetrics
     meta: pl.DataFrame = field(
         converter=lambda x: pl.read_csv(
             x, null_values="NA", schema_overrides={"n": pl.Int64}
@@ -253,9 +267,9 @@ class SnakeEnv:
             assert db.exists(), f"mmseqs2 database '{db}' doesn't exist"
         assert self.taxonkit_db.exists()
         for file in ("names", "nodes", "delnodes", "merged"):
-            assert (
-                self.taxonkit_db / f"{file}.dmp"
-            ).exists(), f"Error: {file}.dmp is missing from taxonkit database"
+            assert (self.taxonkit_db / f"{file}.dmp").exists(), (
+                f"Error: {file}.dmp is missing from taxonkit database"
+            )
         if not self.taxonomy_pkl.exists():
             g = digraph_from_nodes(self.taxonkit_db / "nodes.dmp")
             with open(self.taxonomy_pkl, "wb") as f:
@@ -335,9 +349,9 @@ class SnakeEnv:
     @classmethod
     def new(cls, data: str | dict, with_yte: bool = True) -> SnakeEnv:
         if isinstance(data, str):
-            assert Path(data).exists() and data.endswith(
-                ".yaml"
-            ), "Must pass a yaml file"
+            assert Path(data).exists() and data.endswith(".yaml"), (
+                "Must pass a yaml file"
+            )
             with open(data, "r") as f:
                 data = process_yaml(f) if with_yte else yaml.safe_load(f)
                 return cattrs.structure(data, SnakeEnv)
@@ -407,6 +421,7 @@ def create_comparison_groups(
     check_exists: bool = True,
     suffix: str = "",
     prefix: str = "",
+    ext: str = "csv",
 ) -> dict[str, Path]:
     """Organize workflow outputs into groups for comparison
 
@@ -427,19 +442,19 @@ def create_comparison_groups(
     """
     o: Path = outdir / target_output
     if how == "between_param_values":
-        assert (
-            model is not None and prompt is not None and param is not None
-        ), "The prompt, model, parameter group must be given when comparing across hyperparameters"
+        assert model is not None and prompt is not None and param is not None, (
+            "The prompt, model, parameter group must be given when comparing across hyperparameters"
+        )
         result = {
             k: o / v / f"{prefix}{prompt}{suffix}.csv"
             for k, v in relations["model_groups"][model][param].items()
         }
     elif how == "between_models":
-        assert (
-            param_value is not None and prompt is not None and param is not None
-        ), "The prompt, parameter value, parameter group must be given when comparing across models"
+        assert param_value is not None and prompt is not None and param is not None, (
+            "The prompt, parameter value, parameter group must be given when comparing across models"
+        )
         result = {
-            k: o / v / f"{prompt}.csv"
+            k: o / v / f"{prompt}.{ext}"
             for k, v in relations["param_groups"][param][param_value].items()
         }
     else:
@@ -448,9 +463,11 @@ def create_comparison_groups(
             and prompts_compare is not None
             and param is not None
             and model is not None
-        ), "The prompts to compare, parameter value, parameter group must be given when comparing across prompts"
+        ), (
+            "The prompts to compare, parameter value, parameter group must be given when comparing across prompts"
+        )
         result = {
-            p: o / relations["model_groups"][model][param][param_value] / f"{p}.csv"
+            p: o / relations["model_groups"][model][param][param_value] / f"{p}.{ext}"
             for p in prompts_compare
         }
     if check_exists:
