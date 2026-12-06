@@ -1,17 +1,13 @@
 #!/usr/bin/env ipython
 
+from collections import defaultdict
+from typing import TYPE_CHECKING
+
 import numpy as np
 import polars as pl
+import scipy.spatial.distance as spd
 from numba import jit
-from pyhere import here
 from scipy import stats
-
-gdir = here("data", "remote", "2026-09-16_gen_bias")
-
-motif_dir = gdir / "motifs"
-
-sm1 = pl.read_csv(motif_dir / "evo_t3" / "d_yakuba_coi_forward.tsv", separator="\t")
-sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="\t")
 
 
 @jit(nopython=True)
@@ -115,9 +111,6 @@ def _corr_sum(scales, distances):
     return result
 
 
-# TODO: choose the length scales from a param
-
-
 def spatial_correlation(
     df: pl.DataFrame,
     L: int,
@@ -177,16 +170,7 @@ def spatial_correlation(
             "cc_rand": np.insert(corr_count_rand, 0, np.nan),
             "ncc": np.insert(corr_count_norm, 0, np.nan),
         }
-    )
-
-
-res = spatial_correlation(
-    sm1.filter(pl.col("sequence_name") == "evo_t3|686"),
-    end_col="stop",
-    L=650,
-    length_scales=np.linspace(1, 500),
-    drop_overlapping=True,
-)
+    ).with_row_index()
 
 
 def spacings_cv(
@@ -277,6 +261,49 @@ def spacings_cv(
     return df
 
 
+def motif_similarities(
+    df: pl.DataFrame,
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    summaries = defaultdict(list)
+
+    count_mat = (
+        df.select("motif_id", "sequence_name")
+        .with_columns(pl.lit(1).alias("count"))
+        .pivot("motif_id", values="count", aggregate_function="sum")
+    )
+    bc_dist_within = spd.pdist(
+        count_mat.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED")).drop(
+            "sequence_name"
+        ),
+        "braycurtis",
+    )
+    orig = count_mat.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))
+    assert orig.height == 0 or orig.height == 1, (
+        "There should only be one non-generated sequence in the set"
+    )
+    if orig.height == 1:
+        orig_vec = orig.drop("sequence_name")
+    else:
+        orig_vec = np.array([0] * count_mat.shape[1])
+    bc_dist_to_orig = spd.cdist(count_mat.drop("sequence_name"), orig_vec, "braycurtis")
+    for metric, fn in zip(
+        ("mean", "median", "std", "range"),
+        (
+            lambda x: np.mean(x),
+            lambda x: np.median(x),
+            lambda x: np.std(x),
+            lambda x: np.max(x) - np.min(x),
+        ),
+    ):
+        summaries["metric"].extend([metric] * 2)
+        summaries["distance_category"].extend(["within", "to_orig"])
+        summaries["value"].append(fn(bc_dist_within))
+        summaries["value"].append(fn(bc_dist_to_orig))
+    distribution_within = pl.DataFrame({"value": bc_dist_within.flatten()})
+    distribution_ref_comparison = pl.DataFrame({"value": bc_dist_to_orig[:, 0]})
+    return (pl.DataFrame(summaries), distribution_within, distribution_ref_comparison)
+
+
 def motif_spacings(
     df: pl.DataFrame,
     length: int,
@@ -287,7 +314,7 @@ def motif_spacings(
     n_sample: int = 100,
     level: float = 0.975,
     min_motifs: int = 10,
-):
+) -> tuple[pl.DataFrame, pl.DataFrame]:
     if allowed_motifs:
         df = df.filter(
             pl.col("motif_id").is_in(allowed_motifs)
@@ -323,5 +350,34 @@ def motif_spacings(
     return cv_results, spatial_corr
 
 
-def test_motif_spacing():
-    df = motif_spacings(sm1, 650, (10, 20))
+if TYPE_CHECKING:
+    try:
+        from snakemake.iocontainers import snakemake
+
+        params = snakemake.params
+        df = pl.read_csv(snakemake.input[0], separator="\t")
+        summary, within, to_prompt = motif_similarities(df)
+
+        if params["scale_type"] == "logarithmic":
+            pass
+        elif params["scale_type"] == "linear":
+            pass
+        else:
+            raise ValueError("Scale type must be `logarithmic` or `linear`")
+
+        cv, spatial_corr = motif_spacings(
+            df,
+            length=params["length"],
+            allowed_motifs=params["allowed_motifs"],
+            n_sample=params["n_sample"],
+            level=0.975,
+            min_motifs=10,
+        )
+        summary.write_csv(snakemake.output["distance_summary"])
+        within.write_parquet(snakemake.output["distance_within"])
+        to_prompt.write_parquet(snakemake.output["distance_to_prompt"])
+        cv.write_csv(snakemake.output["cv"])
+        spatial_corr.write_parquet(snakemake.output["spatial_corr"])
+
+    except ImportError:
+        pass

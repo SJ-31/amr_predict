@@ -164,6 +164,26 @@ rule find_motifs:
         """
 
 
+rule all_motif_metrics:
+    input:
+        tsv=f"{OUTDIR}/motifs/{{model}}/{{prompt}}.tsv",
+    params:
+        length=lambda wc: P2D[wc["prompt"]]["gen_length"],
+        n_sample=ENV.motif_metrics.env_sample,
+        level=ENV.motif_metrics.confidence_level,
+        min_motifs=ENV.motif_metrics.min_motifs,
+        scale_type=ENV.motif_metrics.scale_type,
+        scale_bounds=ENV.motif_metrics.n_scales,
+    output:
+        distance_within=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-within.parquet",
+        distance_to_prompt=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-to_prompt.parquet",
+        distance_summary=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-summary.csv",
+        cv=f"{OUTDIR}/motifs_spatial_distribution/{{model}}/{{prompt}}-cv.csv",
+        spatial_corr=f"{OUTDIR}/motifs_spatial_distribution/{{model}}/{{prompt}}-spatial_correlation.parquet",
+    script:
+        "scripts/motif_metrics.py"
+
+
 rule classify_k2:
     input:
         generated=f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",
