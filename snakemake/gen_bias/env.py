@@ -320,27 +320,33 @@ class SnakeEnv:
 
     def get_outputs(self) -> dict:
         """Return a dictionary of all workflow outputs, as input to the top-level rule"""
-        results = {"metrics": []}
+        results = defaultdict(list)
         for d, ext in [
             ("generated", ["fasta", "csv"]),
             ("motifs", "tsv"),
             ("taxonomy_k2", "csv"),
             ("taxonomy_mmseqs", "csv"),
             ("nuc_similarity", (("self", "to_prompt"), "csv")),
+            ("motifs_distances", (("within", "to_prompt"), "parquet")),
+            ("motifs_distances", (("summary",), "csv")),
+            ("motifs_spatial_distribution", (("cv",), "csv")),
+            ("motifs_spatial_distribution", (("spatial_correlation",), "parquet")),
             ("aa_similarity", (("self", "to_prompt"), "csv")),
             ("protein_descriptors", (("means", "raw"), "csv")),
         ]:
             kws = {"m": self.models.keys(), "p": self.prompts}
             if isinstance(ext, str):
-                results[d] = expand(f"{self.outdir}/{d}/{{m}}/{{p}}.{ext}", **kws)
+                results[d].extend(expand(f"{self.outdir}/{d}/{{m}}/{{p}}.{ext}", **kws))
             elif isinstance(ext, list):
-                results[d] = expand(
-                    f"{self.outdir}/{d}/{{m}}/{{p}}.{{e}}", e=ext, **kws
+                results[d].extend(
+                    expand(f"{self.outdir}/{d}/{{m}}/{{p}}.{{e}}", e=ext, **kws)
                 )
             else:
                 suffixes, ext = ext
-                results[d] = expand(
-                    f"{self.outdir}/{d}/{{m}}/{{p}}-{{t}}.{ext}", t=suffixes, **kws
+                results[d].extend(
+                    expand(
+                        f"{self.outdir}/{d}/{{m}}/{{p}}-{{t}}.{ext}", t=suffixes, **kws
+                    )
                 )
         for m in ["prompt_comparison.csv", "physicochemical.csv"]:
             results["metrics"].append(f"{self.outdir}/{m}")

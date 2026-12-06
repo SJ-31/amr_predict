@@ -38,8 +38,11 @@ CUDA_VISIBLE_DEVICES = os.environ.get("CUDA_VISIBLE_DEVICES", 0)
 
 rule all:
     input:
+        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
         *OUTPUTS["generated"],
         *OUTPUTS["motifs"],
+        *OUTPUTS["motifs_spatial_distribution"],
+        *OUTPUTS["motifs_distances"],
         *OUTPUTS["taxonomy_mmseqs"],
         *OUTPUTS["taxonomy_k2"],
         *OUTPUTS["nuc_similarity"],
@@ -169,7 +172,7 @@ rule all_motif_metrics:
         tsv=f"{OUTDIR}/motifs/{{model}}/{{prompt}}.tsv",
     params:
         length=lambda wc: P2D[wc["prompt"]]["gen_length"],
-        n_sample=ENV.motif_metrics.env_sample,
+        n_sample=ENV.motif_metrics.n_sample,
         level=ENV.motif_metrics.confidence_level,
         min_motifs=ENV.motif_metrics.min_motifs,
         scale_type=ENV.motif_metrics.scale_type,
