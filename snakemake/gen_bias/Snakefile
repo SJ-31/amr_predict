@@ -33,8 +33,6 @@ CUDA_VISIBLE_DEVICES = os.environ.get("CUDA_VISIBLE_DEVICES", 0)
 # Pass the correct visible devices into the container
 # Is an issue when using the `--cleanenv` flag
 
-# TODO: add a `hyperparam_blacklist` to SnakeEnv to ignore named hyperparameters
-
 
 rule all:
     input:
@@ -533,8 +531,8 @@ rule compare_between_hyperparams:
         prompt=lambda wc: wc["prompt"],
         model=lambda wc: wc["model"],
     output:
-        sim_comp_corr=f"{OUTDIR}/between_hyperparameters/{{prompt}}-{{model}}-{{param}}/sequence_similarity_composition_corr.csv",
-        ranks=f"{OUTDIR}/between_hyperparameters/{{prompt}}-{{model}}-{{param}}/distribution_ranks.csv",
+        sim_comp_corr=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/sequence_similarity_composition_corr.csv",
+        ranks=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/distribution_ranks.csv",
     script:
         "main.py"
 
@@ -547,8 +545,8 @@ rule compare_between_models:
         prompt=lambda wc: wc["prompt"],
         param_val=lambda wc: wc["param_val"],
     output:
-        sim_comp_corr=f"{OUTDIR}/between_models/{{prompt}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
-        ranks=f"{OUTDIR}/between_models/{{prompt}}-{{param}}-{{param_val}}/distribution_ranks.csv",
+        sim_comp_corr=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
+        ranks=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/distribution_ranks.csv",
     script:
         "main.py"
 
@@ -565,10 +563,23 @@ rule compare_between_prompts:
         model=lambda wc: wc["model"],
         param_val=lambda wc: wc["param_val"],
     output:
-        sim_comp_corr=f"{OUTDIR}/between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
-        ranks=f"{OUTDIR}/between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/distribution_ranks.csv",
+        sim_comp_corr=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
+        ranks=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/distribution_ranks.csv",
     script:
         "main.py"
+
+
+rule score_modeling:
+    input:
+        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
+    params:
+        model_dict=ENV["models"],
+        prompts=ENV.prompts,
+        outdir=ENV.outdir,
+    script:
+        "main.py"
+    output:
+        f"{OUTDIR}/c_global/score_modeling.csv",
 
 
 # TODO: [2026-12-07 Mon] in a global comparison rule, you can also plot the comparisons against each other

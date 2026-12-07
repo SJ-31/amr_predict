@@ -298,6 +298,61 @@ def sort_k2_hits():
     df.write_csv(OUTPUT[0])
 
 
+def score_modeling():
+    import statsmodels.formula.api as smf
+
+    from env import all_result_paths, model_relations
+
+    # TODO: finish this up with the other metrics as targets
+    # Can include evolutionary novelty,
+    # Motif spatial stats e.g. cv and euclidean distance
+    # Could also include a consistency score, but would need to aggregate by the function
+    spec = (
+        (
+            "nuc_similarity",
+            "-to_prompt",
+            "",
+            lambda df: df.with_columns(
+                match_percent=pl.col("n_matches")
+                / pl.min_horizontal("length1", "length2")
+            ),
+            "match_percent",
+        ),
+    )
+    results = []
+    for metric, suffix, ext, fn, target_col in spec:
+        all_comp = all_result_paths(
+            model_relations(PARAMS["model_dict"]),
+            PARAMS["prompts"],
+            metric,
+            Path(PARAMS["outdir"]),
+            suffix=suffix,
+            ext=ext,
+        )
+        df = pl.concat(
+            [
+                pl.read_csv(row["path"]).with_columns(
+                    pl.lit(row[v]).alias(v) for v in ["prompt", "temperature", "model"]
+                )
+                for row in all_comp.iter_rows(named=True)
+            ]
+        ).pipe(fn)
+        model = smf.mixedlm(
+            f"{target_col} ~ temperature + C(model)",
+            data=df.to_pandas(),
+            groups=df["prompt"].to_list(),
+        )
+        model = model.fit()
+        result = pl.from_pandas(model.params.reset_index()).rename(
+            {"index": "parameter", "0": "value"}
+        )
+        results.append(
+            result.with_columns(pl.lit(f"{metric}-{target_col}").alias("metric"))
+        )
+    final: pl.DataFrame = pl.concat(results)
+    final.write_csv(OUTPUT[0])
+
+
 def sort_mmseqs_hits():
     """
     Sort by evalue then bitscore ranking i.e. pick sequences with the lowest evalue,
