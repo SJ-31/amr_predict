@@ -5,7 +5,7 @@ from __future__ import annotations
 import pickle
 from collections import defaultdict
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeAlias
 
 import cattrs
 import networkx as nx
@@ -100,6 +100,15 @@ BIOTYPES: list[str] = [
     "vault_RNA",
     # Other
     "TEC",
+]
+
+TARGETS: TypeAlias = Literal[
+    "nuc_similarity",
+    "motifs",
+    "protein_descriptors",
+    "aa_similarity",
+    "nuc_composition",
+    "aa_composition",
 ]
 
 SCHEMA: pa.DataFrameSchema = pa.DataFrameSchema(
@@ -471,17 +480,35 @@ def model_relations(models: dict) -> dict:
     return result
 
 
+def all_result_paths(
+    relations: dict,
+    prompts: list,
+    target_output: TARGETS,
+    outdir: Path,
+    suffix: str = "",
+    ext: str = "csv",
+    check_exists: bool = True,
+) -> pl.DataFrame:
+    tmp = defaultdict(list)
+    o: Path = outdir / target_output
+    for mg, param_dict in relations["model_groups"].items():
+        for param, vals_dict in param_dict.items():
+            for val, name in vals_dict.items():
+                for prompt in prompts:
+                    tmp["model"].append(mg)
+                    tmp[param].append(float(val))
+                    file: Path = o / name / f"{prompt}{suffix}.{ext}"
+                    if check_exists and not file.exists():
+                        raise ValueError(f"Expected file `{file}` doesn't exist")
+                    tmp["path"].append(str(file))
+                    tmp["prompt"].append(prompt)
+    return pl.DataFrame(tmp)
+
+
 def create_comparison_groups(
     relations: dict,
     how: Literal["between_param_values", "between_models", "between_prompts"],
-    target_output: Literal[
-        "nuc_similarity",
-        "motifs",
-        "protein_descriptors",
-        "aa_similarity",
-        "nuc_composition",
-        "aa_composition",
-    ],
+    target_output: TARGETS,
     outdir: Path,
     prompt: str | None = None,
     model: str | None = None,
