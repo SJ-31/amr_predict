@@ -283,6 +283,9 @@ class SnakeEnv:
     prompts: list[str] = field(init=False, factory=list)
     prompt2data: dict[str, dict] = field(init=False, factory=dict)
     comparison_groups: ComparisonGroups = field(factory=ComparisonGroups)
+    prompt_group_lookup: dict[tuple[str, str, str, str], list[str]] = field(
+        init=False, factory=dict
+    )
 
     def __attrs_post_init__(self):
         self.meta = SCHEMA.validate(self.meta).with_columns(
@@ -305,6 +308,10 @@ class SnakeEnv:
                 pickle.dump(g, f, protocol=pickle.HIGHEST_PROTOCOL)
         if self.with_modal and "generate" in self.resource_mappings:
             del self.resource_mappings["generate"]
+        for pg in self.comparison_groups.between_prompts:
+            self.prompt_group_lookup[
+                (pg.group_name, pg.model, pg.param, pg.param_value)
+            ] = pg.prompts_compare
 
     def get_motif_file(self, prompt: str) -> str:
         return (
@@ -383,8 +390,7 @@ class SnakeEnv:
                 )
         comparison_files = [
             "sequence_similarity_composition_corr.csv",
-            "sequence_similarity_distribution_diff.csv",
-            "descriptor_distribution_diff.csv",
+            "distribution_ranks.csv",
         ]
         for m in ["prompt_comparison.csv", "physicochemical.csv"]:
             results["metrics"].append(f"{self.outdir}/{m}")

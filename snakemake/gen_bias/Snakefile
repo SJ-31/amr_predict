@@ -505,3 +505,72 @@ rule fmt_similarity:
                   xan rename --replace right_id query > {output[0]}
          fi
          """
+
+
+# * Comparisons
+
+
+rule generation_checkpoint:  # Helper rule to ensure that generated outputs are complete
+    input:
+        *OUTPUTS["generated"],
+        *OUTPUTS["motifs"],
+        *OUTPUTS["taxonomy_mmseqs"],
+        *OUTPUTS["taxonomy_k2"],
+        *OUTPUTS["nuc_similarity"],
+        *OUTPUTS["aa_similarity"],
+        *OUTPUTS["protein_descriptors"],
+    output:
+        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
+    shell:
+        "touch {output[0]}"
+
+
+rule compare_between_hyperparams:
+    input:
+        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
+    params:
+        param=lambda wc: wc["param"],
+        prompt=lambda wc: wc["prompt"],
+        model=lambda wc: wc["model"],
+    output:
+        sim_comp_corr=f"{OUTDIR}/between_hyperparameters/{{prompt}}-{{model}}-{{param}}/sequence_similarity_composition_corr.csv",
+        ranks=f"{OUTDIR}/between_hyperparameters/{{prompt}}-{{model}}-{{param}}/distribution_ranks.csv",
+    script:
+        "main.py"
+
+
+rule compare_between_models:
+    input:
+        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
+    params:
+        param=lambda wc: wc["param"],
+        prompt=lambda wc: wc["prompt"],
+        param_val=lambda wc: wc["param_val"],
+    output:
+        sim_comp_corr=f"{OUTDIR}/between_models/{{prompt}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
+        ranks=f"{OUTDIR}/between_models/{{prompt}}-{{param}}-{{param_val}}/distribution_ranks.csv",
+    script:
+        "main.py"
+
+
+rule compare_between_prompts:
+    input:
+        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
+    params:
+        to_compare=lambda wc: ENV.prompt_group_lookup[
+            (wc["group_name"], wc["model"], wc["param"], wc["param_val"])
+        ],
+        group_name=lambda wc: wc["prompt"],
+        param=lambda wc: wc["param"],
+        model=lambda wc: wc["model"],
+        param_val=lambda wc: wc["param_val"],
+    output:
+        sim_comp_corr=f"{OUTDIR}/between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
+        ranks=f"{OUTDIR}/between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/distribution_ranks.csv",
+    script:
+        "main.py"
+
+
+# TODO: [2026-12-07 Mon] in a global comparison rule, you can also plot the comparisons against each other
+# to answer questions such as:
+# Does the relationship hold under different models?
