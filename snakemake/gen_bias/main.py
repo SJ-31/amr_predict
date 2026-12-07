@@ -306,7 +306,19 @@ def score_modeling():
     # TODO: finish this up with the other metrics as targets
     # Can include evolutionary novelty,
     # Motif spatial stats e.g. cv and euclidean distance
-    # Could also include a consistency score, but would need to aggregate by the function
+    # Could also include consistency scores, but would need to aggregate by the function
+    # TODO: but you could also do CCA or something similar,
+    # combining all the metrics as dependent variables
+    # https://www.cambridge.org/core/books/applied-mixed-model-analysis/multivariate-mixed-model-analysis/24F30835C3D1A00EA835A8AA9251F27D
+
+    # TODO: [2026-12-07 Mon] finish reading up on linear mixed effects models
+    # also, find literature on whether you need to model the prompt as a random effect too
+    # your concern was that the model would be too complex if you included
+    # the prompt as a categorical variable (despite ultimately being interested in its effect)
+    # since it has so many levels. But is this concern valid?
+    # Reading further, prompt definitely seems like it should be a random effect in this case
+    # But you need to precisely explain why, in this model you use prompt as a random
+    # effect but also try to compare anyway in the more specific comparisons
     spec = (
         (
             "nuc_similarity",
@@ -317,6 +329,12 @@ def score_modeling():
                 / pl.min_horizontal("length1", "length2")
             ),
             "match_percent",
+        ),
+        (
+            "generated",
+            ".csv",
+            lambda df: df.rename({"score": "sequence_log_prob"}),
+            "sequence_log_prob",
         ),
     )
     results = []

@@ -1,21 +1,19 @@
 #!/usr/bin/env ipython
 
-import itertools
-from collections import defaultdict
+from collections.abc import Callable, Sequence
 
 # [2026-11-17 Tue] TODO: move this into the main script when finished
 from importlib import util
-from math import log
-from typing import Literal
+from pathlib import Path
 
-import networkx as nx
 import numpy as np
 import plotnine as gg
 import polars as pl
-import scipy.spatial.distance as spd
 import scipy.stats as stats
 import yte
+from Bio import SeqIO
 from pyhere import here
+from statsmodels.stats.multitest import multipletests
 
 gdir = here("data", "remote", "2026-09-16_gen_bias")
 
@@ -25,6 +23,14 @@ def load_file_as_module(name, location):
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# TODO: Structure of the output directory
+# comparison_groups/between_hyperparameters/PROMPT_NAME-MODEL/DATA
+# comparison_groups/between_models/PROMPT_NAME-PARAM-PARAM_VALUE/DATA
+# comparison_groups/between_prompts/MODEL-/
+# global_comparisons
+# This is where you do big picture, or take the params from everyone
 
 
 # * Sorting out the comparisons
@@ -72,93 +78,49 @@ prompts_compare = mod.create_comparison_groups(
 )
 
 
-def order_comparisons(
-    df: pl.DataFrame,
-    two_sided_col: str,
-    one_sided_col: str,
-    x_col: str,
-    y_col: str,
-    threshold: float = 0.05,
-    alternative: Literal["greater", "less"] = "greater",
-) -> dict[str, float]:
-    """
-    Parse a series of pairwise hypothesis tests to determine which group is the
-    largest or smallest
+# BUG: [2026-12-06 Sun] this is a stupid way actually
+# There's a rich literature on producing rankings from pairwise comparisons that
+# you have no idea about
+# After you produce the rankings (which are based on distributions),
+# when reporting the results you should also display the difference of the means
+# or a random sample just to show readers that the rankings make sense and are significant
+# Or show that they aren't...
 
-    Parameters
-    ----------
-    two_sided_col : str
-        Column in `df` containing p-values for a two-sided test
-    one_sided_col : str
-        Column in `df` containing p-values for a one-sided test
-    alternative : str
-        Alternative hypothesis used in the one-sided test
-        'greater' is understood as 'x greater', likewise for 'less'
+# [2026-12-06 Sun] maybe look into other ranking methods, but for now the Copeland score
+# is nice
+# see https://arxiv.org/abs/1801.01253
 
-    Returns
-    -------
-    Dictionary mapping group names to their ranks.
-    Groups with an ambiguous relationship (i.e. which form a cycle) are given
-    a rank of -1
-    Groups with NA values are given a rank of NA
-    """
-    G: nx.DiGraph = nx.DiGraph()
-    no_differences = {}
-    ambiguous = set()
-    for row in df.filter(
-        (pl.col(two_sided_col).is_not_null() & pl.col(two_sided_col).is_not_nan())
-    ).iter_rows(named=True):
-        p_two_sided, p_one_sided = row[two_sided_col], row[one_sided_col]
-        x, y = row[x_col], row[y_col]
-        if p_two_sided > threshold:
-            no_differences[x] = y
-            no_differences[y] = x
-            continue
-        if x not in G:
-            G.add_node(x)
-        if y not in G:
-            G.add_node(y)
-        try:
-            weight = -log(p_one_sided)
-        except ValueError:
-            weight = -log(1e-10)
-        if (p_one_sided < threshold and alternative == "greater") or (
-            p_one_sided > threshold and alternative == "less"
-        ):
-            G.add_edge(x, y, p=weight)
-        else:
-            G.add_edge(y, x, p=weight)
-    try:
-        cycle = nx.find_cycle(G)
-        for edge in cycle:
-            G.remove_edge(*edge)
-            ambiguous |= set(edge)
-    except nx.NetworkXNoCycle:
-        pass
-    path = nx.dag_longest_path(G, weight="p")
-    result = {str(n): float(i + 1) for i, n in enumerate(path)}
-    original_ranks = result.copy()
-    all_nodes = set(df[x_col]) | set(df[y_col])
-    left_out = [n for n in all_nodes if n not in path]
-    if not left_out:
-        return result
-    num_matched = {}
-    for n in left_out:
-        if n in ambiguous:
-            result[n] = -1
-        elif n in no_differences:
-            matching = no_differences[n]
-            if matching in original_ranks:
-                rank = original_ranks[matching]
-                n_prev = num_matched.get(matching, 1)
-                result[n] = rank + 1 / (n_prev + 1)
-                result[matching] = rank + 1 / (n_prev + 1)
-                num_matched[matching] = num_matched.get(matching, 1) + 1
-            else:
-                result[n] = len(all_nodes)
-        else:
-            result[n] = np.nan
-    return result
+
+def dominance_matrix(
+    items: Sequence,
+    names: Sequence,
+    fn: Callable,
+    multiple_testing: bool = False,
+    multiple_testing_kws: dict | None = None,
+) -> tuple[pl.DataFrame, np.ndarray]:
+    assert len(items) == len(names), "The number of items and names doesn't match"
+    multiple_testing_kws = multiple_testing_kws or {}
+    n = len(items)
+    pairs: list[tuple[int, int]] = [
+        (i, j) for i in range(n) for j in range(i, n) if i != j
+    ]
+    i_wins: Sequence[bool] = []
+    pair_names = []
+    for i, j in pairs:
+        i_wins.append(fn(items[i], items[j]))
+        pair_names.append((names[i], names[j]))
+    if multiple_testing:
+        (
+            i_wins,
+            p_vals,
+            _,
+            _,
+        ) = multipletests(i_wins, **multiple_testing_kws)
+    mat = np.zeros((n, n), dtype=int)
+    for index, (i, j) in enumerate(pairs):
+        mat[i, j] = i_wins[index]
+
+    return pl.DataFrame({"name": names, "wins": mat.sum(1), "losses": mat.sum(0)}), mat
 
 
 # * Protein descriptors
@@ -191,16 +153,13 @@ def compare_descriptors(
     oris: dict[str, dict] = {}
     if not names:
         names = list(range(len(dfs)))
-    # TODO: plot the effect of the hyperparam on the novelty measures
-    # Hyperparams are assumed to be numeric, float
-    # TODO: add a `hyperparam_blacklist` to SnakeEnv to ignore named hyperparameters
     descriptors = set()
     for df, n in zip(dfs, names):
         descriptors |= set(df.columns) - {"id"}
         orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
-        assert (
-            orig.height == 1
-        ), "There should only be one measure for the original prompt."
+        assert orig.height == 1, (
+            "There should only be one measure for the original prompt."
+        )
         vals = orig.drop("id").row(0, named=True)
         oris[n] = vals
         df = df.with_columns(pl.lit(n).alias("name"))
@@ -212,40 +171,19 @@ def compare_descriptors(
     # Testing for which value set has the greatest deviation from the prompt sequence,
     # and the probability of observing the prompt sequence in the distribution
     # of the generated sequences
-    test_tmp = {
-        "x": [],
-        "y": [],
-        "descriptor": [],
-        "p_value": [],
-        "statistic": [],
-        "p_value_x_greater": [],
-        "statistic_x_greater": [],
-    }
-    for x, y in itertools.combinations(names, 2):
-        for desc in descriptors:
-            test = stats.ks_2samp(tmp_novelty[x][desc], tmp_novelty[y][desc])
-            test_tmp["descriptor"].append(desc)
-            test_tmp["x"].append(x)
-            test_tmp["y"].append(y)
-            test_tmp["p_value"].append(test.pvalue)
-            test_tmp["statistic"].append(test.statistic)
-            if test.pvalue < threshold:
-                test2 = stats.ks_2samp(
-                    tmp_novelty[x][desc], tmp_novelty[y][desc], alternative="greater"
-                )
-                test_tmp["p_value_x_greater"].append(test2.pvalue)
-                test_tmp["statistic_x_greater"].append(test2.statistic)
-            else:
-                test_tmp["p_value_x_greater"].append(None)
-                test_tmp["statistic_x_greater"].append(None)
-    test_novelty_df = pl.DataFrame(test_tmp).with_columns(
-        pl.Series(
-            stats.false_discovery_control(test_tmp["p_value"], method="bh")
-        ).alias("p_adj"),
-        pl.Series(
-            stats.false_discovery_control(test_tmp["p_value_x_greater"], method="bh")
-        ).alias("p_adj_x_greater"),
+    all_wins = pl.concat(
+        [
+            dominance_matrix(
+                [df[d] for df in tmp_gens.values()],
+                names=list(tmp_gens.keys()),
+                fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+                multiple_testing=True,
+                multiple_testing_kws={"alpha": threshold},
+            )[0].with_columns(pl.lit(d).alias("descriptor"))
+            for d in descriptors
+        ]
     )
+
     test_pr_tmp = {"name": [], "p": [], "descriptor": []}
     for n, df in tmp_novelty.items():
         for desc in descriptors:
@@ -254,43 +192,20 @@ def compare_descriptors(
             test_pr_tmp["p"].append(est)
             test_pr_tmp["descriptor"].append(desc)
 
-    tmp_ordering = {"descriptor": [], "name": [], "rank": []}
-    for desc in descriptors:
-        order = order_comparisons(
-            test_novelty_df.filter(pl.col("descriptor") == desc),
-            x_col="x",
-            y_col="y",
-            two_sided_col="p_adj",
-            one_sided_col="p_adj_x_greater",
-            alternative="greater",
-        )
-        for k, v in order.items():
-            tmp_ordering["descriptor"].append(desc)
-            tmp_ordering["name"].append(k)
-            tmp_ordering["rank"].append(v)
-
     novelty_long = (
         pl.concat(tmp_novelty.values())
         .unpivot(index="name")
         .cast({"value": pl.Float64, "name": str})
     )
-    # plot = (
-    #     gg.ggplot(novelty_long, gg.aes(x="value", color="name"))
-    #     + gg.geom_density()
-    #     + gg.facet_wrap("variable", scales="free_x")
-    # )
-    pr_df = pl.DataFrame(test_pr_tmp)
     joined = novelty_long.join(
-        pr_df.rename({"descriptor": "variable"}),
+        all_wins.rename({"descriptor": "variable"}),
         on=["name", "variable"],
     ).join(
-        pl.DataFrame(tmp_ordering)
-        .rename({"descriptor": "variable"})
-        .with_columns(pl.col("rank").cast(pl.String)),
+        pl.DataFrame(test_pr_tmp).rename({"descriptor": "variable"}),
         on=["name", "variable"],
     )
     plot = (
-        gg.ggplot(joined, gg.aes(x="name", y="value", fill="rank"))
+        gg.ggplot(joined, gg.aes(x="name", y="value", fill="wins"))
         + gg.geom_violin(position="identity", style="right")
         + gg.coord_flip()
         + gg.facet_wrap("variable", scales="free_x", nrow=2)
@@ -300,7 +215,7 @@ def compare_descriptors(
             figure_size=(12, 12),
         )
     )
-    return novelty_long, test_novelty_df, pr_df, joined, plot
+    return novelty_long, joined, plot, all_wins
 
 
 descriptor_dir = gdir / "protein_descriptors"
@@ -320,106 +235,84 @@ names = ["t1", "t0", "t2", "t3", "t4", "t5"]
 long = compare_descriptors([pl.read_csv(d) for d in dfs], names)
 
 
+wins, mat = dominance_matrix(
+    [pl.read_csv(d)["hydrophobicity"] for d in dfs],
+    names=names,
+    fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+    multiple_testing=True,
+)
+
+
 # color with p-value, and rank by statistical significance
 
-
-# * Motifs
-
-motif_dir = gdir / "motifs"
-
-sm1 = pl.read_csv(motif_dir / "evo_t3" / "d_yakuba_coi_forward.tsv", separator="\t")
-sm2 = pl.read_csv(motif_dir / "evo_t0" / "d_yakuba_coi_forward.tsv", separator="\t")
-
-
-# TODO: the width range for the analysis will have to be provided for each
-# motif set
-# TODO: the width range for the analysis will have to be provided for each
-# motif set
-
-
-def cv_spacing_ci(
-    N: int, L: int, seed: int | None = None, n_sample: int = 100, level: float = 0.975
-) -> tuple[float, float]:
-    """
-    For spacing data, compute the confidence interval
-    for the coefficient of variation [1]
-
-    References
-    ----------
-    [1] https://doi.org/10.1016/j.jsg.2023.104830
-
-    """
-    rng = np.random.default_rng(seed)
-    samples = rng.integers(1, L, (n_sample, N))
-    diffs = np.diff(np.sort(samples, axis=1), axis=1)
-    cv = diffs.std(axis=1) / diffs.mean(axis=1)
-    std = cv.std()
-    mu = cv.mean()
-    return stats.norm.ppf(1 - level, loc=mu, scale=std), stats.norm.ppf(
-        level, loc=mu, scale=std
-    )
-
-
-def motif_similarities(
-    df: pl.DataFrame, name: str
-) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    summaries = defaultdict(list)
-
-    count_mat = (
-        df.select("motif_id", "sequence_name")
-        .with_columns(pl.lit(1).alias("count"))
-        .pivot("motif_id", values="count", aggregate_function="sum")
-    )
-    bc_dist_within = spd.pdist(
-        count_mat.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED")).drop(
-            "sequence_name"
-        ),
-        "braycurtis",
-    )
-    orig = count_mat.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))
-    assert (
-        orig.height == 0 or orig.height == 1
-    ), "There should only be one non-generated sequence in the set"
-    if orig.height == 1:
-        orig_vec = orig.drop("sequence_name")
-    else:
-        orig_vec = np.array([0] * count_mat.shape[1])
-    bc_dist_to_orig = spd.cdist(count_mat.drop("sequence_name"), orig_vec, "braycurtis")
-    for metric, fn in zip(
-        ("mean", "median", "std", "range"),
-        (
-            lambda x: np.mean(x),
-            lambda x: np.median(x),
-            lambda x: np.std(x),
-            lambda x: np.max(x) - np.min(x),
-        ),
-    ):
-        summaries["metric"].extend([metric] * 2)
-        summaries["distance_category"].extend(["within", "to_orig"])
-        summaries["value"].append(fn(bc_dist_within))
-        summaries["value"].append(fn(bc_dist_to_orig))
-    distribution_within = pl.DataFrame({"value": bc_dist_within.flatten()})
-    distribution_ref_comparison = pl.DataFrame({"value": bc_dist_to_orig[:, 0]})
-    return (
-        pl.DataFrame(summaries).with_columns(pl.lit(name).alias("name")),
-        distribution_within.with_columns(pl.lit(name).alias("name")),
-        distribution_ref_comparison.with_columns(pl.lit(name).alias("name")),
-    )
-
-
-# TODO: [2026-11-28 Sat] compute these and store in parquet file for plotting later.
-# You can retrieve in R either with arrow or duckdb
 
 # * Sequence similarities
 
 s_within = gdir / "nuc_similarity" / "evo2_t0" / "d_yakuba_coi_amplified-self.csv"
+seqs = gdir / "generated" / "evo2_t0" / "d_yakuba_coi_amplified.fasta"
 s_to_prompt = (
     gdir / "nuc_similarity" / "evo2_t0" / "d_yakuba_coi_amplified-to_prompt.csv"
 )
-
 within = pl.read_csv(s_within, n_rows=10_000)
 
-# TODO: straightforward comparison here, just compute statistics on the similarity
-# distribution and plot them
-# but can also cluster sequences using by pairwise similarities
-# visualizing with PCOA or something like that
+
+def compare_seq_similarity(
+    comp_dist_self: dict[str, pl.DataFrame],
+    sim_self: dict[str, pl.DataFrame],
+    comp_dist_to_prompt: dict[str, pl.DataFrame],
+    sim_to_prompt: dict[str, pl.DataFrame],
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    # Which generation group is the most novel?
+    wins_novelty, _ = dominance_matrix(
+        [
+            df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            for df in sim_to_prompt.values()
+        ],
+        names=list(sim_to_prompt.keys()),
+        fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
+    )
+
+    # Which generation group has sequences that are the most similar to each other?
+    wins_consistency, _ = dominance_matrix(
+        [
+            df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            for df in sim_self.values()
+        ],
+        names=list(sim_self.keys()),
+        fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+    )
+
+    joined = {
+        k: pl.concat(
+            [
+                sim_self[k].join(comp_dist_self[k], on=["query", "id"], suffix="_comp"),
+                sim_to_prompt[k].join(
+                    comp_dist_to_prompt[k], on=["query", "id"], suffix="_comp"
+                ),
+            ]
+        )
+        for k in sim_self.keys()
+    }
+    wins = pl.concat(
+        [
+            wins_novelty.with_columns(pl.lit("novelty").alias("group")),
+            wins_consistency.with_columns(pl.lit("consistency").alias("group")),
+        ]
+    )
+
+    # Expect this to be negatively correlated: as distance in base composition decreases,
+    # sequence similarity should increase
+    tmp_corr = {"name": [], "spearman": [], "spearman_p": []}
+    for k, v in joined.items():
+        lengths = v.select("length1", "length2").min_horizontal()
+        spearman = stats.spearmanrho(
+            v["distance"],
+            v["n_matches"] / lengths,
+        )
+        tmp_corr["name"].append(k)
+        tmp_corr["spearman"].append(spearman.statistic)
+        tmp_corr["spearman_p"].append(spearman.pvalue)
+    tmp_corr["spearman_p_adj"] = multipletests(tmp_corr["spearman_p"])
+    corr = pl.DataFrame(tmp_corr)
+
+    return wins, corr

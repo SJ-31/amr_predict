@@ -167,6 +167,12 @@ rule find_motifs:
         """
 
 
+# TODO: [2026-12-07 Mon] consider adding motif detection with streme
+# might help to characterize sequence repetition.
+# command would be
+# streme --p FASTA --o OUTPUT_DIRECTORY
+
+
 rule all_motif_metrics:
     input:
         tsv=f"{OUTDIR}/motifs/{{model}}/{{prompt}}.tsv",
