@@ -405,15 +405,15 @@ class SnakeEnv:
             results["metrics"].append(f"{self.outdir}/{m}")
         for file in comparison_files:
             for hpc in self.comparison_groups.between_hyperparameters:
-                path = f"{self.outdir}/between_hyperparameters"
+                path = f"{self.outdir}/c_between_hyperparameters"
                 results["comparisons"].append(path / f"{hpc.prompt}-{hpc.model}/{file}")
             for mc in self.comparison_groups.between_models:
-                path = f"{self.outdir}/between_models"
+                path = f"{self.outdir}/c_between_models"
                 results["comparisons"].append(
                     path / f"{mc.prompt}-{mc.param}-{mc.param_value}/{file}"
                 )
             for pc in self.comparison_groups.between_prompts:
-                path = f"{self.outdir}/between_prompts"
+                path = f"{self.outdir}/c_between_prompts"
                 results["comparisons"].append(
                     path
                     / f"{pc.group_name}-{pc.model}-{pc.param}-{pc.param_value}/{file}"
