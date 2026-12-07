@@ -181,6 +181,36 @@ class FindMotifs:
 
 
 @define
+class BetweenHparams:
+    param: str
+    prompt: str
+    model: str
+
+
+@define
+class BetweenModels:
+    param: str
+    param_value: str
+    prompt: str
+
+
+@define
+class BetweenPrompts:
+    group_name: str
+    param: str
+    param_value: str
+    model: str
+    prompts_compare: list[str]
+
+
+@define
+class ComparisonGroups:
+    between_hyperparameters: list[BetweenHparams] = field(factory=list)
+    between_models: list[BetweenModels] = field(factory=list)
+    between_prompts: list[BetweenPrompts] = field(factory=list)
+
+
+@define
 class ParasailParams:
     fn: str = "sw_stats_striped_16"
     gap_extend: int = 1
@@ -251,9 +281,8 @@ class SnakeEnv:
     parasail: ParasailParams = field(factory=ParasailParams)
     resource_mappings: dict[str, str] = field(factory=dict)
     prompts: list[str] = field(init=False, factory=list)
-    prompts_to_compare: dict[str, list[str]] = field(factory=dict)
-    hyperparam_blacklist: list[str] = field(factory=list)
     prompt2data: dict[str, dict] = field(init=False, factory=dict)
+    comparison_groups: ComparisonGroups = field(factory=ComparisonGroups)
 
     def __attrs_post_init__(self):
         self.meta = SCHEMA.validate(self.meta).with_columns(
@@ -352,8 +381,28 @@ class SnakeEnv:
                         f"{self.outdir}/{d}/{{m}}/{{p}}-{{t}}.{ext}", t=suffixes, **kws
                     )
                 )
+        comparison_files = [
+            "sequence_similarity_composition_corr.csv",
+            "sequence_similarity_distribution_diff.csv",
+            "descriptor_distribution_diff.csv",
+        ]
         for m in ["prompt_comparison.csv", "physicochemical.csv"]:
             results["metrics"].append(f"{self.outdir}/{m}")
+        for file in comparison_files:
+            for hpc in self.comparison_groups.between_hyperparameters:
+                path = f"{self.outdir}/between_hyperparameters"
+                results["comparisons"].append(path / f"{hpc.prompt}-{hpc.model}/{file}")
+            for mc in self.comparison_groups.between_models:
+                path = f"{self.outdir}/between_models"
+                results["comparisons"].append(
+                    path / f"{mc.prompt}-{mc.param}-{mc.param_value}/{file}"
+                )
+            for pc in self.comparison_groups.between_prompts:
+                path = f"{self.outdir}/between_prompts"
+                results["comparisons"].append(
+                    path
+                    / f"{pc.group_name}-{pc.model}-{pc.param}-{pc.param_value}/{file}"
+                )
         return results
 
     @classmethod
@@ -420,7 +469,12 @@ def create_comparison_groups(
     relations: dict,
     how: Literal["between_param_values", "between_models", "between_prompts"],
     target_output: Literal[
-        "nuc_similarity", "motifs", "protein_descriptors", "aa_similarity"
+        "nuc_similarity",
+        "motifs",
+        "protein_descriptors",
+        "aa_similarity",
+        "nuc_composition",
+        "aa_composition",
     ],
     outdir: Path,
     prompt: str | None = None,
