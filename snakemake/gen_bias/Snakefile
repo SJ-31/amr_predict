@@ -47,6 +47,8 @@ rule all:
         *OUTPUTS["taxonomy_k2"],
         *OUTPUTS["nuc_similarity"],
         *OUTPUTS["aa_similarity"],
+        *OUTPUTS["nuc_composition"],
+        *OUTPUTS["aa_composition"],
         *OUTPUTS["protein_descriptors"],
 
 
@@ -178,7 +180,7 @@ rule all_motif_metrics:
         scale_type=ENV.motif_metrics.scale_type,
         n_scales=ENV.motif_metrics.n_scales,
     output:
-        distance_within=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-within.parquet",
+        distance_within=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-self.parquet",
         distance_to_prompt=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-to_prompt.parquet",
         distance_summary=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-summary.csv",
         cv=f"{OUTDIR}/motifs_spatial_distribution/{{model}}/{{prompt}}-cv.csv",
@@ -365,6 +367,30 @@ rule extract_distances:
         f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}.csv",
     script:
         "main.py"
+
+
+rule get_composition:
+    input:
+        generated=f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",
+        prompt_full=f"{PROMPTS_FULL}_trimmed/{{prompt}}.fasta",
+    params:
+        molecule=lambda wc: wc["molecule"],
+    output:
+        comp=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}.csv",
+        dist_to_prompt=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}-to_prompt.parquet",
+        dist_within=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}-self.parquet",
+    script:
+        "main.py"
+    wildcard_constraints:
+        molecule="nuc",
+
+
+use rule get_composition as get_composition_aa with:
+    input:
+        generated=f"{OUTDIR}/generated_aa/{{model}}/{{prompt}}.fasta",
+        prompt_full=f"{PROMPTS_FULL}_aa_trimmed/{{prompt}}.fasta",
+    wildcard_constraints:
+        molecule="aa",
 
 
 # * Sequence similarity

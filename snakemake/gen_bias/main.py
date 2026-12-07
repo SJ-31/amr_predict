@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 import pickle
 from collections import defaultdict
+from collections.abc import Sequence
 from functools import reduce
+from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,6 +15,7 @@ from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 from peptides import Peptide
+from scipy.spatial.distance import pdist, squareform
 
 if TYPE_CHECKING:
     from snakemake.iocontainers import snakemake
@@ -157,6 +160,27 @@ def repetition_score(seq: str) -> dict:
     pass
 
 
+def pdist2df(
+    df: pl.DataFrame, id_col: str = "id", prefix: str = "id_", **kws
+) -> pl.DataFrame:
+    mat = squareform(pdist(df.drop(id_col), **kws))
+    names = df[id_col]
+    tmp = {f"{prefix}x": [], f"{prefix}y": [], "distance": []}
+    for i, j in combinations(range(len(df[id_col])), 2):
+        tmp[f"{prefix}x"].append(names[i])
+        tmp[f"{prefix}y"].append(names[j])
+        tmp["distance"].append(mat[i, j])
+    return pl.DataFrame(tmp)
+
+
+def seq_composition(fasta: Path, vocab: Sequence) -> pl.DataFrame:
+    dicts = [
+        {v: seq.count(v) for v in vocab} | {"id": seq.id}
+        for seq in SeqIO.parse(fasta, "fasta")
+    ]
+    return pl.from_dicts(dicts)
+
+
 # * Rules
 
 
@@ -167,6 +191,45 @@ def translate_fasta() -> None:
             for seq in SeqIO.parse(INPUT[0], "fasta")
         ]
         f.write("\n".join(gen))
+
+
+def get_composition() -> None:
+    """
+    Compute sequence composition and their pairwise euclidean distances as well as
+    the distance to the prompt
+    """
+    from scipy.spatial.distance import cdist
+    from sklearn.preprocessing import Normalizer
+
+    vocab = "ATCG" if PARAMS["molecule"] == "nuc" else "ARNDCQEGHILKMFPSTWYVXBZU"
+    # Last four are non-canonical AAs
+
+    df = pl.concat(
+        [
+            seq_composition(INPUT["prompt_full"], vocab),
+            seq_composition(INPUT["generated"], vocab),
+        ]
+    )
+    ids: pl.Series = df["id"]
+    cols = df.drop("id").columns
+    vocab_counts = df
+    df = pl.DataFrame(
+        Normalizer().fit_transform(df.drop("id")), schema=cols
+    ).with_columns(id=ids)
+    prompt_comp = df.filter(pl.col("id").str.ends_with("-TRIMMED"))
+    gen_comp = df.filter(~pl.col("id").str.ends_with("-TRIMMED"))
+    pairwise = pdist2df(gen_comp, id_col="id", prefix="id_").rename(
+        {"id_x": "query", "id_y": "id"}
+    )
+    to_prompt = pl.DataFrame(
+        cdist(gen_comp.drop("id"), [prompt_comp.drop("id").row(0)])
+    ).with_columns(
+        pl.lit(prompt_comp["id"][0]).alias("query"), gen_comp["id"].alias("id")
+    )
+
+    vocab_counts.write_csv(OUTPUT["comp"])
+    pairwise.write_parquet(OUTPUT["dist_within"])
+    to_prompt.write_parquet(OUTPUT["dist_to_prompt"])
 
 
 def get_repetition_score() -> None:

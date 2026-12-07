@@ -327,11 +327,15 @@ class SnakeEnv:
             ("taxonomy_k2", "csv"),
             ("taxonomy_mmseqs", "csv"),
             ("nuc_similarity", (("self", "to_prompt"), "csv")),
+            ("nuc_composition", (("self", "to_prompt"), "parquet")),
+            ("nuc_composition", "csv"),
             ("motifs_distances", (("within", "to_prompt"), "parquet")),
             ("motifs_distances", (("summary",), "csv")),
             ("motifs_spatial_distribution", (("cv",), "csv")),
             ("motifs_spatial_distribution", (("spatial_correlation",), "parquet")),
             ("aa_similarity", (("self", "to_prompt"), "csv")),
+            ("aa_composition", (("self", "to_prompt"), "parquet")),
+            ("aa_composition", "csv"),
             ("protein_descriptors", (("means", "raw"), "csv")),
         ]:
             kws = {"m": self.models.keys(), "p": self.prompts}
