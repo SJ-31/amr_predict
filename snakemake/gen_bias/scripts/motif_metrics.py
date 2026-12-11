@@ -323,7 +323,11 @@ def motif_spacings(
             pl.col("motif_id").is_in(allowed_motifs)
             | pl.col("motif_alt_id").is_in(allowed_motifs)
         )
-    length_scales = length_scales or np.linspace(1, length, num=100)
+    length_scales = (
+        np.linspace(1, length, num=100, dtype=int)
+        if length_scales is None
+        else length_scales
+    )
     cv_results = spacings_cv(
         df.with_columns(pl.lit(length).alias("length")),
         start_col="start",
