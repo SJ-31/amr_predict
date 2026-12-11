@@ -105,6 +105,7 @@ BIOTYPES: list[str] = [
 TARGETS: TypeAlias = Literal[
     "nuc_similarity",
     "motifs",
+    "motifs_distances",
     "protein_descriptors",
     "generated",
     "aa_similarity",

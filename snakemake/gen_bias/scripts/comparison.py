@@ -210,7 +210,14 @@ def compare_seq_similarity(
 
 
 def as_frame(d: dict[str, Path], **kws) -> dict[str, pl.DataFrame]:
-    return {k: pl.read_csv(v, **kws) for k, v in d.items()}
+    check_p = next(iter(d.values()))
+    if check_p.suffix == ".csv":
+        return {k: pl.read_csv(v, **kws) for k, v in d.items()}
+    elif check_p.suffix == ".parquet":
+        return {k: pl.read_parquet(v, **kws) for k, v in d.items()}
+    elif check_p.suffix == ".tsv":
+        return {k: pl.read_csv(v, **kws) for k, v in d.items()}
+    raise ValueError("Extension not recognized!")
 
 
 if TYPE_CHECKING:
@@ -249,15 +256,16 @@ if TYPE_CHECKING:
         "nuc_similarity": compare_seq_similarity,
         "protein_descriptors": compare_descriptors,
     }
-    shared_kws: dict = {
+    kws = kws | {
         "relations": relations,
         "outdir": outdir,
         "how": how,
         "check_exists": True,
     }
+
     result = {}
     descriptors = env.create_comparison_groups(
-        target_output="protein_descriptors", **(shared_kws | kws)
+        target_output="protein_descriptors", **kws
     )
     descriptor_deviation, descriptor_wins = compare_descriptors(
         [pl.read_csv(v) for v in descriptors.values()],
@@ -266,22 +274,29 @@ if TYPE_CHECKING:
     )
 
     composition_self = env.create_comparison_groups(
-        target_output="nuc_composition", suffix="-self", **(shared_kws | kws)
+        target_output="nuc_composition", suffix="-self", **kws
     )
     composition_prompt = env.create_comparison_groups(
-        target_output="nuc_composition", suffix="-to_prompt", **(shared_kws | kws)
+        target_output="nuc_composition", suffix="-to_prompt", **kws
     )
     sim_self = env.create_comparison_groups(
-        target_output="nuc_similarity", suffix="-self", **(shared_kws | kws)
+        target_output="nuc_similarity", suffix="-self", **kws
     )
     sim_prompt = env.create_comparison_groups(
-        target_output="nuc_similarity", suffix="-to_prompt", **(shared_kws | kws)
+        target_output="nuc_similarity", suffix="-to_prompt", **kws
     )
     nuc_sequence_deviation_wins, nuc_sequence_corr = compare_seq_similarity(
         as_frame(composition_self),
         as_frame(sim_self),
         as_frame(composition_prompt),
         as_frame(sim_prompt),
+    )
+
+    motif_dist_self = env.create_comparison_groups(
+        target_output="motifs_distances", suffix="-self", ext="parquet", **kws
+    )
+    motif_dist_prompt = env.create_comparison_groups(
+        target_output="motifs_distances", suffix="-to_prompt", ext="parquet", **kws
     )
 
     wins_tmp.append(descriptor_wins)
