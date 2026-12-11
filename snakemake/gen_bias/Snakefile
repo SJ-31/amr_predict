@@ -33,15 +33,17 @@ CUDA_VISIBLE_DEVICES = os.environ.get("CUDA_VISIBLE_DEVICES", 0)
 # Pass the correct visible devices into the container
 # Is an issue when using the `--cleanenv` flag
 
+# GENERATION_OUTPUTS =
+
 
 rule all:
     input:
-        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
+        # f"{OUTDIR}/GENERATION_COMPLETE.TXT",
         *OUTPUTS["generated"],
         *OUTPUTS["motifs"],
         *OUTPUTS["motifs_spatial_distribution"],
         *OUTPUTS["motifs_distances"],
-        *OUTPUTS["taxonomy_mmseqs"],
+        # *OUTPUTS["taxonomy_mmseqs"],
         *OUTPUTS["taxonomy_k2"],
         *OUTPUTS["nuc_similarity"],
         *OUTPUTS["aa_similarity"],
@@ -178,6 +180,7 @@ rule all_motif_metrics:
         tsv=f"{OUTDIR}/motifs/{{model}}/{{prompt}}.tsv",
     params:
         length=lambda wc: P2D[wc["prompt"]]["gen_length"],
+        allowed_motifs=ENV.motif_metrics.allowed_motifs,
         n_sample=ENV.motif_metrics.n_sample,
         level=ENV.motif_metrics.confidence_level,
         min_motifs=ENV.motif_metrics.min_motifs,

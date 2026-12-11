@@ -181,6 +181,7 @@ class MotifMetrics:
     n_sample: int = (
         100  # Number of samples for generating spatial coefficient of variation (CV)
     )
+    allowed_motifs: list = field(factory=list)
     # confidence interval
     confidence_level: float = 0.975  # Confdence level for spatial CV
 
