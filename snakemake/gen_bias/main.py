@@ -190,7 +190,7 @@ def translate_fasta() -> None:
         f.write("\n".join(gen))
 
 
-def get_composition() -> None:
+def _get_composition() -> None:
     """
     Compute sequence composition and their pairwise euclidean distances as well as
     the distance to the prompt
@@ -227,6 +227,14 @@ def get_composition() -> None:
     vocab_counts.write_csv(OUTPUT["comp"])
     pairwise.write_parquet(OUTPUT["dist_self"])
     to_prompt.write_parquet(OUTPUT["dist_to_prompt"])
+
+
+def get_composition():
+    _get_composition()
+
+
+def get_composition_aa():
+    _get_composition()
 
 
 def get_repetition_score() -> None:
