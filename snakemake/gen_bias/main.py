@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 import pickle
-from collections import defaultdict
-from collections.abc import Sequence
-from functools import reduce
+from collections.abc import Callable, Sequence
 from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,7 +8,6 @@ from typing import TYPE_CHECKING
 import networkx as nx
 import numpy as np
 import polars as pl
-import scipy.stats as stats
 from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
@@ -332,6 +329,7 @@ def score_modeling():
         ),
         (
             "generated",
+            "",
             ".csv",
             lambda df: df.rename({"score": "sequence_log_prob"}),
             "sequence_log_prob",
@@ -379,7 +377,7 @@ def sort_mmseqs_hits():
     """
     dfs = []
     for top in INPUT:
-        db = Path(input).parent.stem
+        db = Path(top).parent.stem
         df = pl.read_csv(top, separator="\t").with_columns(
             rank=pl.col("evalue").rank().over("query")
         )
@@ -412,9 +410,9 @@ def fmt_prompts():
     full_seq = SeqIO.read(prompt_full, "fasta")
     trimmed = SeqRecord(Seq(str(full_seq.seq).removeprefix(prompt_seq)))
     if data.get("prompt_from_full", True):
-        assert str(trimmed.seq) != str(full_seq.seq), (
-            "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
-        )
+        assert (
+            str(trimmed.seq) != str(full_seq.seq)
+        ), "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
 
     for seq, suffix in zip((full_seq, trimmed), ("", "_trimmed")):
         translated = translate(seq).sequence

@@ -533,6 +533,7 @@ rule compare_between_hyperparams:
     input:
         f"{OUTDIR}/GENERATION_COMPLETE.TXT",
     params:
+        model_dict=ENV.models,
         param=lambda wc: wc["param"],
         prompt=lambda wc: wc["prompt"],
         model=lambda wc: wc["model"],
@@ -547,6 +548,7 @@ rule compare_between_models:
     input:
         f"{OUTDIR}/GENERATION_COMPLETE.TXT",
     params:
+        model_dict=ENV.models,
         param=lambda wc: wc["param"],
         prompt=lambda wc: wc["prompt"],
         param_val=lambda wc: wc["param_val"],
@@ -561,10 +563,11 @@ rule compare_between_prompts:
     input:
         f"{OUTDIR}/GENERATION_COMPLETE.TXT",
     params:
+        model_dict=ENV.models,
         to_compare=lambda wc: ENV.prompt_group_lookup[
             (wc["group_name"], wc["model"], wc["param"], wc["param_val"])
         ],
-        group_name=lambda wc: wc["prompt"],
+        group_name=lambda wc: wc["group_name"],
         param=lambda wc: wc["param"],
         model=lambda wc: wc["model"],
         param_val=lambda wc: wc["param_val"],

@@ -62,8 +62,6 @@ dependencies = [
 #+end_src
 
 #+begin_src conf-toml :noweb yes :tangle pyproject.toml
-[tool.pyright]
-extraPaths = ["<<conda("amr_predict")>>/lib/python3.12/site-packages", "src"]
-exclude = ["**/__pycache__"]
-typeCheckingMode = "basic"
+[tool.pyrefly]
+search-path = ["./snakemake/gen_bias"]
 #+end_src

@@ -106,6 +106,7 @@ TARGETS: TypeAlias = Literal[
     "nuc_similarity",
     "motifs",
     "protein_descriptors",
+    "generated",
     "aa_similarity",
     "nuc_composition",
     "aa_composition",
@@ -543,7 +544,7 @@ def create_comparison_groups(
             model is not None and prompt is not None and param is not None
         ), "The prompt, model, parameter group must be given when comparing across hyperparameters"
         result = {
-            k: o / v / f"{prefix}{prompt}{suffix}.csv"
+            k: o / v / f"{prefix}{prompt}{suffix}.{ext}"
             for k, v in relations["model_groups"][model][param].items()
         }
     elif how == "between_models":
