@@ -39,6 +39,9 @@ mod = load_file_as_module("snakemake", here("snakemake", "gen_bias", "env.py"))
 comp = load_file_as_module(
     "snakemake", here("snakemake", "gen_bias", "scripts", "comparison.py")
 )
+met = load_file_as_module(
+    "snakemake", here("snakemake", "gen_bias", "scripts", "motif_metrics.py")
+)
 
 with open(here("snakemake", "gen_bias", "all_models.yaml")) as f:
     model_relations = mod.model_relations(yte.process_yaml(f)["models"])
@@ -123,14 +126,24 @@ wins, mat = comp.dominance_matrix(
 )
 
 
-# color with p-value, and rank by statistical significance
+# * Motif comparisons
 
-
-# * Sequence similarities
-
-s_within = gdir / "nuc_similarity" / "evo2_t0" / "d_yakuba_coi_amplified-self.csv"
-seqs = gdir / "generated" / "evo2_t0" / "d_yakuba_coi_amplified.fasta"
-s_to_prompt = (
-    gdir / "nuc_similarity" / "evo2_t0" / "d_yakuba_coi_amplified-to_prompt.csv"
+hparam = mod.create_comparison_groups(
+    model_relations,
+    how="between_param_values",
+    outdir=gdir,
+    target_output="motifs",
+    prompt="e_coli_16s_no_v",
+    model="evo-1-131k-base",
+    ext="tsv",
+    param="temperature",
+    check_exists=False,
 )
-within = pl.read_csv(s_within, n_rows=10_000)
+hparam = {k: pl.read_csv(v, separator="\t") for k, v in hparam.items() if v.exists()}
+
+scales = np.linspace(1, 650, num=50, dtype=int)
+
+spacings = {
+    k: met.motif_spacings(v, L=650, width_range=(10, 20), length_scales=scales)
+    for k, v in hparam.items()
+}

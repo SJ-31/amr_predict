@@ -316,14 +316,6 @@ def score_modeling():
     # combining all the metrics as dependent variables
     # https://www.cambridge.org/core/books/applied-mixed-model-analysis/multivariate-mixed-model-analysis/24F30835C3D1A00EA835A8AA9251F27D
 
-    # TODO: [2026-12-07 Mon] finish reading up on linear mixed effects models
-    # also, find literature on whether you need to model the prompt as a random effect too
-    # your concern was that the model would be too complex if you included
-    # the prompt as a categorical variable (despite ultimately being interested in its effect)
-    # since it has so many levels. But is this concern valid?
-    # Reading further, prompt definitely seems like it should be a random effect in this case
-    # But you need to precisely explain why, in this model you use prompt as a random
-    # effect but also try to compare anyway in the more specific comparisons
     spec = (
         (
             "nuc_similarity",
@@ -365,6 +357,9 @@ def score_modeling():
             f"{target_col} ~ temperature + C(model)",
             data=df.to_pandas(),
             groups=df["prompt"].to_list(),
+            re_formula="~prompt",  # TODO: check if this works
+            # to specify prompt to also have a random slope
+            # See https://www.statsmodels.org/stable/examples/notebooks/generated/mixed_lm_example.html
         )
         model = model.fit()
         result = pl.from_pandas(model.params.reset_index()).rename(

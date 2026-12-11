@@ -3,6 +3,9 @@
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from snakemake.iocontainers import snakemake
+
 import numpy as np
 import polars as pl
 import scipy.spatial.distance as spd

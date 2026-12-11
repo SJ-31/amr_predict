@@ -10,6 +10,9 @@ import polars as pl
 import scipy.stats as stats
 from statsmodels.stats.multitest import multipletests
 
+if TYPE_CHECKING:
+    from snakemake.iocontainers import snakemake
+
 try:
     import env
 except ImportError:
@@ -149,7 +152,7 @@ def compare_seq_similarity(
     comp_dist_to_prompt: dict[str, pl.DataFrame],
     sim_to_prompt: dict[str, pl.DataFrame],
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    # Which generation group is the most novel?
+    # Which generation group is the most novel (greatest deviation from prompt)?
     wins_deviation, _ = dominance_matrix(
         [
             df["n_matches"] / df.select("length1", "length2").min_horizontal()
@@ -209,6 +212,26 @@ def compare_seq_similarity(
     return wins, corr
 
 
+def compare_motifs(
+    motif_dist_self: dict[str, pl.DataFrame],
+    motif_dist_to_prompt: dict[str, pl.DataFrame],
+    cv: dict[str, pl.DataFrame],
+    spatial_corr: dict[str, pl.DataFrame],
+):
+    # Which group has the greatest deviation in motif composition,
+    # measured with Bray-Curtis similarity?
+    wins_deviation, _ = dominance_matrix(
+        [df["value"] for df in motif_dist_self.values()],
+        names=list(motif_dist_self.keys()),
+        fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
+    )
+
+    # TODO: also want to show consistency, but that's probably
+    # best displayed with the R script
+
+    # TODO: Plot PCA
+
+
 def as_frame(d: dict[str, Path], **kws) -> dict[str, pl.DataFrame]:
     check_p = next(iter(d.values()))
     if check_p.suffix == ".csv":
@@ -220,9 +243,7 @@ def as_frame(d: dict[str, Path], **kws) -> dict[str, pl.DataFrame]:
     raise ValueError("Extension not recognized!")
 
 
-if TYPE_CHECKING:
-    from snakemake.iocontainers import snakemake
-
+def main():
     PARAMS: dict = snakemake.params
 
     if snakemake.rule == "compare_between_models":
@@ -301,3 +322,7 @@ if TYPE_CHECKING:
 
     wins_tmp.append(descriptor_wins)
     wins_tmp.append(nuc_sequence_deviation_wins)
+
+
+if __name__ == "__main__":
+    main()
