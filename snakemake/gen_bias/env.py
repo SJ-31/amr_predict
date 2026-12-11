@@ -178,6 +178,7 @@ class MotifMetrics:
     min_motifs: int  # Minimum number of motifs for a sequence to be considered for
     # spatial analysis
     n_scales: int  # Number of scales for spatial correlation
+    width_range: tuple[int, int]
     n_sample: int = (
         100  # Number of samples for generating spatial coefficient of variation (CV)
     )

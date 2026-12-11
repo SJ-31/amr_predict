@@ -183,6 +183,7 @@ rule all_motif_metrics:
         allowed_motifs=ENV.motif_metrics.allowed_motifs,
         n_sample=ENV.motif_metrics.n_sample,
         level=ENV.motif_metrics.confidence_level,
+        width_range=ENV.motif_metrics.width_range,
         min_motifs=ENV.motif_metrics.min_motifs,
         scale_type=ENV.motif_metrics.scale_type,
         n_scales=ENV.motif_metrics.n_scales,

@@ -3,6 +3,8 @@
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+from loguru import logger
+
 if TYPE_CHECKING:
     from snakemake.iocontainers import snakemake
 
@@ -62,7 +64,7 @@ def drop_overlaps(
         result.append(
             pl.DataFrame(res).with_columns(pl.lit(g[0]).alias(group)).rename(rn_back)
         )
-    return pl.concat(result)
+    return pl.concat(result) if result else pl.DataFrame()
 
 
 def spacings_cv_ci(
@@ -143,16 +145,22 @@ def spatial_correlation(
     ----------
     [1] https://doi.org/10.1016/j.jsg.2017.06.012
     """
-    n = df.height
     df = (
         df.with_columns(width=pl.col(end_col) - pl.col(start_col))
         .select(start_col, "width", end_col)
         .sort(start_col)
     )
+    logger.info(f"Original height {df.height}")
     if width_range:
         df = df.filter(pl.col("width").is_between(width_range[0], width_range[1]))
+        logger.info(f"Height after width filtering {df.height}")
     if drop_overlapping:
         df = drop_overlaps(df, group=None, start_col=start_col, end_col=end_col)
+        logger.info(f"Height after dropping overlaps {df.height}")
+    if df.is_empty():
+        print("WARNING: DataFrame empty after dropping overlaps")
+        return pl.DataFrame()
+    n = df.height
     df = df.drop(end_col)
     distances = _get_distances(df.to_numpy())
     corr_sum = _corr_sum(length_scales, distances) * (2 / (n * (n - 1)))
@@ -358,7 +366,6 @@ def motif_spacings(
 
 
 def main():
-    print("[2026-12-11 Fri] DEBUG RUNNING MAIN")
     params = snakemake.params
     df = pl.read_csv(snakemake.input[0], separator="\t")
     summary, d_self, to_prompt = motif_similarities(df)
@@ -381,6 +388,7 @@ def main():
     cv, spatial_corr = motif_spacings(
         df,
         length_scales=scales,
+        width_range=params["width_range"],
         length=params["length"],
         allowed_motifs=params["allowed_motifs"],
         n_sample=params["n_sample"],

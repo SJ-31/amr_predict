@@ -5,6 +5,12 @@ from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+try:
+    from icecream import ic
+
+    ic.configureOutput("dbg: ", includeContext=True)
+except ImportError:  # Graceful fallback if IceCream isn't installed.
+    ic = lambda *a: None if not a else (a[0] if len(a) == 1 else a)  # noqa
 import networkx as nx
 import numpy as np
 import polars as pl
