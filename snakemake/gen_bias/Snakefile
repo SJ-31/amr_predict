@@ -383,10 +383,10 @@ rule get_composition:
         comp=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}.csv",
         dist_to_prompt=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}-to_prompt.parquet",
         dist_within=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}-self.parquet",
-    script:
-        "main.py"
     wildcard_constraints:
         molecule="nuc",
+    script:
+        "main.py"
 
 
 use rule get_composition as get_composition_aa with:
@@ -579,13 +579,13 @@ rule score_modeling:
     input:
         f"{OUTDIR}/GENERATION_COMPLETE.TXT",
     params:
-        model_dict=ENV["models"],
+        model_dict=ENV.models,
         prompts=ENV.prompts,
         outdir=ENV.outdir,
-    script:
-        "main.py"
     output:
         f"{OUTDIR}/c_global/score_modeling.csv",
+    script:
+        "main.py"
 
 
 # TODO: [2026-12-07 Mon] in a global comparison rule, you can also plot the comparisons against each other
