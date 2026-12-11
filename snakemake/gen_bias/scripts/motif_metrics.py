@@ -271,16 +271,16 @@ def motif_similarities(
         .with_columns(pl.lit(1).alias("count"))
         .pivot("motif_id", values="count", aggregate_function="sum")
     )
-    bc_dist_within = spd.pdist(
+    bc_dist_self = spd.pdist(
         count_mat.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED")).drop(
             "sequence_name"
         ),
         "braycurtis",
     )
     orig = count_mat.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))
-    assert orig.height == 0 or orig.height == 1, (
-        "There should only be one non-generated sequence in the set"
-    )
+    assert (
+        orig.height == 0 or orig.height == 1
+    ), "There should only be one non-generated sequence in the set"
     if orig.height == 1:
         orig_vec = orig.drop("sequence_name")
     else:
@@ -296,12 +296,12 @@ def motif_similarities(
         ),
     ):
         summaries["metric"].extend([metric] * 2)
-        summaries["distance_category"].extend(["within", "to_orig"])
-        summaries["value"].append(fn(bc_dist_within))
+        summaries["distance_category"].extend(["to_self", "to_prompt"])
+        summaries["value"].append(fn(bc_dist_self))
         summaries["value"].append(fn(bc_dist_to_orig))
-    distribution_within = pl.DataFrame({"value": bc_dist_within.flatten()})
+    distribution_self = pl.DataFrame({"value": bc_dist_self.flatten()})
     distribution_ref_comparison = pl.DataFrame({"value": bc_dist_to_orig[:, 0]})
-    return (pl.DataFrame(summaries), distribution_within, distribution_ref_comparison)
+    return (pl.DataFrame(summaries), distribution_self, distribution_ref_comparison)
 
 
 def motif_spacings(
@@ -350,13 +350,18 @@ def motif_spacings(
     return cv_results, spatial_corr
 
 
+print("DEBUG: RUNNING SCRIPT")
+
 if TYPE_CHECKING:
+    print("DEBUG: RUNNING SCRIPT AFTER TYPE CHECKING")
     try:
         from snakemake.iocontainers import snakemake
 
+        print("DEBUG: RUNNING SCRIPT IN IO")
+
         params = snakemake.params
         df = pl.read_csv(snakemake.input[0], separator="\t")
-        summary, within, to_prompt = motif_similarities(df)
+        summary, d_self, to_prompt = motif_similarities(df)
 
         if params["scale_type"] == "logarithmic":
             scales = np.logspace(
@@ -383,7 +388,7 @@ if TYPE_CHECKING:
             min_motifs=10,
         )
         summary.write_csv(snakemake.output["distance_summary"])
-        within.write_parquet(snakemake.output["distance_within"])
+        d_self.write_parquet(snakemake.output["distance_self"])
         to_prompt.write_parquet(snakemake.output["distance_to_prompt"])
         cv.write_csv(snakemake.output["cv"])
         spatial_corr.write_parquet(snakemake.output["spatial_corr"])

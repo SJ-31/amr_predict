@@ -400,7 +400,7 @@ class SnakeEnv:
                 )
         comparison_files = [
             "sequence_similarity_composition_corr.csv",
-            "distribution_ranks.csv",
+            "distribution_wins.csv",
         ]
         for m in ["prompt_comparison.csv", "physicochemical.csv"]:
             results["metrics"].append(f"{self.outdir}/{m}")

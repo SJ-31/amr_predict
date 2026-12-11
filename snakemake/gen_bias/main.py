@@ -225,7 +225,7 @@ def get_composition() -> None:
     )
 
     vocab_counts.write_csv(OUTPUT["comp"])
-    pairwise.write_parquet(OUTPUT["dist_within"])
+    pairwise.write_parquet(OUTPUT["dist_self"])
     to_prompt.write_parquet(OUTPUT["dist_to_prompt"])
 
 

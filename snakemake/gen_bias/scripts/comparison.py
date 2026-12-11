@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+
+from collections.abc import Callable, Sequence
+from importlib import util
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import numpy as np
+import polars as pl
+import scipy.stats as stats
+from statsmodels.stats.multitest import multipletests
+
+try:
+    import env
+except ImportError:
+    from pyhere import here
+
+    def load_file_as_module(name, location):
+        spec = util.spec_from_file_location(name, location)
+        module = util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    env = load_file_as_module("snakemake", here("snakemake", "gen_bias", "env.py"))
+
+"""
+[2026-12-11 Fri] Notes 
+- `deviation` is shorthand for the difference between measures on the
+generated sequences and that of the original prompt sequence
+"""
+
+
+def dominance_matrix(
+    items: Sequence,
+    names: Sequence,
+    fn: Callable,
+    multiple_testing: bool = False,
+    multiple_testing_kws: dict | None = None,
+) -> tuple[pl.DataFrame, np.ndarray]:
+    assert len(items) == len(names), "The number of items and names doesn't match"
+    multiple_testing_kws = multiple_testing_kws or {}
+    n = len(items)
+    pairs: list[tuple[int, int]] = [
+        (i, j) for i in range(n) for j in range(i, n) if i != j
+    ]
+    i_wins: list[bool] = []
+    pair_names = []
+    for i, j in pairs:
+        i_wins.append(fn(items[i], items[j]))
+        pair_names.append((names[i], names[j]))
+    if multiple_testing:
+        (
+            i_wins,
+            p_vals,
+            _,
+            _,
+        ) = multipletests(i_wins, **multiple_testing_kws)
+    mat = np.zeros((n, n), dtype=int)
+    for index, (i, j) in enumerate(pairs):
+        mat[i, j] = i_wins[index]
+
+    return pl.DataFrame({"name": names, "wins": mat.sum(1), "losses": mat.sum(0)}), mat
+
+
+def compare_descriptors(
+    dfs: list[pl.DataFrame], names: list | None = None, threshold: float = 0.05
+):
+    """Compare protein descriptor values within a results set
+
+    Parameters
+    ----------
+    dfs : list[pl.DataFrame]
+        Dataframes containing the raw descriptor values
+    names : list
+        Annotation for each descriptor set e.g. hyperparameter values for comparing
+        the effect of hyperparameters, model names for comparing between different models
+
+    Returns
+    -------
+    A tuple of two plot objects
+    - Density plot showing the distribution of generated values with the value of the prompt
+      sequence subtracted. For depicting "novelty"
+    - Box plots showing the distribution of generated values. For depicting consistency
+      of the generated sequences with respect to each measure
+    """
+    tmp_deviation: dict[str, pl.DataFrame]
+    tmp_gens: dict[str, pl.DataFrame]
+    tmp_deviation, tmp_gens = {}, {}
+    oris: dict[str, dict] = {}
+    if not names:
+        names = list(range(len(dfs)))
+    descriptors = set()
+    for df, n in zip(dfs, names):
+        descriptors |= set(df.columns) - {"id"}
+        orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
+        assert (
+            orig.height == 1
+        ), "There should only be one measure for the original prompt."
+        vals = orig.drop("id").row(0, named=True)
+        oris[n] = vals
+        df = df.with_columns(pl.lit(n).alias("name"))
+        gen = df.filter(~pl.col("id").str.ends_with("TRIMMED"))
+        tmp_gens[n] = gen
+        tmp_deviation[n] = df.drop("id").with_columns(
+            (pl.col(k) - v).abs() for k, v in vals.items()
+        )
+    # Testing for which value set has the greatest deviation from the prompt sequence,
+    # and the probability of observing the prompt sequence in the distribution
+    # of the generated sequences
+    all_wins = pl.concat(
+        [
+            dominance_matrix(
+                [df[d] for df in tmp_gens.values()],
+                names=list(tmp_gens.keys()),
+                fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+                multiple_testing=True,
+                multiple_testing_kws={"alpha": threshold},
+            )[0].with_columns(pl.lit(f"descriptor_deviation_{d}").alias("group"))
+            for d in descriptors
+        ]
+    )
+
+    test_pr_tmp = {"name": [], "p": [], "descriptor": []}
+    for n, df in tmp_deviation.items():
+        for desc in descriptors:
+            est = stats.estimated_cdf(tmp_deviation[n][desc], oris[n][desc])
+            test_pr_tmp["name"].append(n)
+            test_pr_tmp["p"].append(est)
+            test_pr_tmp["descriptor"].append(desc)
+
+    deviation_long = (
+        pl.concat(tmp_deviation.values())
+        .unpivot(index="name")
+        .cast({"value": pl.Float64, "name": str})
+    )
+    joined = deviation_long.join(
+        all_wins.rename({"descriptor": "variable"}),
+        on=["name", "variable"],
+    ).join(
+        pl.DataFrame(test_pr_tmp).rename({"descriptor": "variable"}),
+        on=["name", "variable"],
+    )
+    return joined, all_wins
+
+
+def compare_seq_similarity(
+    comp_dist_self: dict[str, pl.DataFrame],
+    sim_self: dict[str, pl.DataFrame],
+    comp_dist_to_prompt: dict[str, pl.DataFrame],
+    sim_to_prompt: dict[str, pl.DataFrame],
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    # Which generation group is the most novel?
+    wins_deviation, _ = dominance_matrix(
+        [
+            df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            for df in sim_to_prompt.values()
+        ],
+        names=list(sim_to_prompt.keys()),
+        fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
+    )
+
+    # Which generation group has sequences that are the most similar to each other?
+    wins_consistency, _ = dominance_matrix(
+        [
+            df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            for df in sim_self.values()
+        ],
+        names=list(sim_self.keys()),
+        fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+    )
+
+    joined = {
+        k: pl.concat(
+            [
+                sim_self[k].join(comp_dist_self[k], on=["query", "id"], suffix="_comp"),
+                sim_to_prompt[k].join(
+                    comp_dist_to_prompt[k], on=["query", "id"], suffix="_comp"
+                ),
+            ]
+        )
+        for k in sim_self.keys()
+    }
+    wins = pl.concat(
+        [
+            wins_deviation.with_columns(
+                pl.lit("nucleotide_sequence_deviation").alias("group")
+            ),
+            wins_consistency.with_columns(
+                pl.lit("nucleotide_sequence_consistency").alias("group")
+            ),
+        ]
+    )
+
+    # Expect this to be negatively correlated: as distance in base composition decreases,
+    # sequence similarity should increase
+    tmp_corr = {"name": [], "spearman": [], "spearman_p": []}
+    for k, v in joined.items():
+        lengths = v.select("length1", "length2").min_horizontal()
+        spearman = stats.spearmanrho(
+            v["distance"],
+            v["n_matches"] / lengths,
+        )
+        tmp_corr["name"].append(k)
+        tmp_corr["spearman"].append(spearman.statistic)
+        tmp_corr["spearman_p"].append(spearman.pvalue)
+    tmp_corr["spearman_p_adj"] = multipletests(tmp_corr["spearman_p"])
+    corr = pl.DataFrame(tmp_corr)
+
+    return wins, corr
+
+
+def as_frame(d: dict[str, Path], **kws) -> dict[str, pl.DataFrame]:
+    return {k: pl.read_csv(v, **kws) for k, v in d.items()}
+
+
+if TYPE_CHECKING:
+    from snakemake.iocontainers import snakemake
+
+    PARAMS: dict = snakemake.params
+
+    if snakemake.rule == "compare_between_models":
+        how = "between_models"
+        kws: dict = {
+            "param": PARAMS["param"],
+            "prompt": PARAMS["prompt"],
+            "param_value": PARAMS["param_val"],
+        }
+    elif snakemake.rule == "compare_between_prompts":
+        how = "between_prompts"
+        kws = {
+            "to_compare": PARAMS["to_compare"],
+            "group_name": PARAMS["prompt"],
+            "param": PARAMS["param"],
+            "model": PARAMS["model"],
+            "param_value": PARAMS["param_val"],
+        }
+    else:
+        how = "between_param_values"
+        kws = {
+            "param": PARAMS["param"],
+            "prompt": PARAMS["prompt"],
+            "model": PARAMS["model"],
+        }
+
+    outdir = PARAMS["outdir"]
+    relations = env.model_relations(PARAMS["model_dict"])
+    wins_tmp: list[pl.DataFrame] = []
+    target_outputs: dict[env.TARGETS, Callable] = {
+        "nuc_similarity": compare_seq_similarity,
+        "protein_descriptors": compare_descriptors,
+    }
+    shared_kws: dict = {
+        "relations": relations,
+        "outdir": outdir,
+        "how": how,
+        "check_exists": True,
+    }
+    result = {}
+    descriptors = env.create_comparison_groups(
+        target_output="protein_descriptors", **(shared_kws | kws)
+    )
+    descriptor_deviation, descriptor_wins = compare_descriptors(
+        [pl.read_csv(v) for v in descriptors.values()],
+        list(descriptors.keys()),
+        threshold=float(PARAMS["threshold"]),
+    )
+
+    composition_self = env.create_comparison_groups(
+        target_output="nuc_composition", suffix="-self", **(shared_kws | kws)
+    )
+    composition_prompt = env.create_comparison_groups(
+        target_output="nuc_composition", suffix="-to_prompt", **(shared_kws | kws)
+    )
+    sim_self = env.create_comparison_groups(
+        target_output="nuc_similarity", suffix="-self", **(shared_kws | kws)
+    )
+    sim_prompt = env.create_comparison_groups(
+        target_output="nuc_similarity", suffix="-to_prompt", **(shared_kws | kws)
+    )
+    nuc_sequence_deviation_wins, nuc_sequence_corr = compare_seq_similarity(
+        as_frame(composition_self),
+        as_frame(sim_self),
+        as_frame(composition_prompt),
+        as_frame(sim_prompt),
+    )
+
+    wins_tmp.append(descriptor_wins)
+    wins_tmp.append(nuc_sequence_deviation_wins)

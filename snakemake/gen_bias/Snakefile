@@ -184,7 +184,7 @@ rule all_motif_metrics:
         scale_type=ENV.motif_metrics.scale_type,
         n_scales=ENV.motif_metrics.n_scales,
     output:
-        distance_within=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-self.parquet",
+        distance_self=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-self.parquet",
         distance_to_prompt=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-to_prompt.parquet",
         distance_summary=f"{OUTDIR}/motifs_distances/{{model}}/{{prompt}}-summary.csv",
         cv=f"{OUTDIR}/motifs_spatial_distribution/{{model}}/{{prompt}}-cv.csv",
@@ -382,7 +382,7 @@ rule get_composition:
     output:
         comp=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}.csv",
         dist_to_prompt=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}-to_prompt.parquet",
-        dist_within=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}-self.parquet",
+        dist_self=f"{OUTDIR}/{{molecule}}_composition/{{model}}/{{prompt}}-self.parquet",
     wildcard_constraints:
         molecule="nuc",
     script:
@@ -539,9 +539,9 @@ rule compare_between_hyperparams:
         model=lambda wc: wc["model"],
     output:
         sim_comp_corr=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/sequence_similarity_composition_corr.csv",
-        ranks=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/distribution_ranks.csv",
+        wins=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/distribution_wins.csv",
     script:
-        "main.py"
+        "scripts/comparison.py"
 
 
 rule compare_between_models:
@@ -554,9 +554,9 @@ rule compare_between_models:
         param_val=lambda wc: wc["param_val"],
     output:
         sim_comp_corr=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
-        ranks=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/distribution_ranks.csv",
+        wins=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/distribution_wins.csv",
     script:
-        "main.py"
+        "scripts/comparison.py"
 
 
 rule compare_between_prompts:
@@ -573,9 +573,9 @@ rule compare_between_prompts:
         param_val=lambda wc: wc["param_val"],
     output:
         sim_comp_corr=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
-        ranks=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/distribution_ranks.csv",
+        wins=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/distribution_wins.csv",
     script:
-        "main.py"
+        "scripts/comparison.py"
 
 
 rule score_modeling:
