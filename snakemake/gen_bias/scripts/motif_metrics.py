@@ -298,6 +298,7 @@ def motif_similarities(
     )
     if orig.height == 1:
         orig_vec = orig.drop("sequence_name")
+        count_mat = count_mat.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED"))
     else:
         orig_vec = np.array([0] * count_mat.shape[1])
     bc_dist_to_orig = spd.cdist(count_mat.drop("sequence_name"), orig_vec, "braycurtis")
@@ -315,7 +316,9 @@ def motif_similarities(
         summaries["value"].append(fn(bc_dist_self))
         summaries["value"].append(fn(bc_dist_to_orig))
     distribution_self = pl.DataFrame({"value": bc_dist_self.flatten()})
-    distribution_ref_comparison = pl.DataFrame({"value": bc_dist_to_orig[:, 0]})
+    distribution_ref_comparison = pl.DataFrame(
+        {"value": bc_dist_to_orig[:, 0], "sequence_name": count_mat["sequence_name"]}
+    )
     return (pl.DataFrame(summaries), distribution_self, distribution_ref_comparison)
 
 
