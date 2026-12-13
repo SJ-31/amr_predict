@@ -125,6 +125,7 @@ def spatial_correlation(
     width_range: tuple[int, int] | None = None,
     weighted: bool = False,
     drop_overlapping: bool = False,
+    min_motifs: int = 10,
 ) -> pl.DataFrame:
     """
     Compute the normalized correlation sum and count [1]
@@ -161,6 +162,9 @@ def spatial_correlation(
         print("WARNING: DataFrame empty after dropping overlaps")
         return pl.DataFrame()
     n = df.height
+    if n <= min_motifs:
+        print("WARNING: not enough motifs")
+        return pl.DataFrame()
     df = df.drop(end_col)
     distances = _get_distances(df.to_numpy())
     corr_sum = _corr_sum(length_scales, distances) * (2 / (n * (n - 1)))
@@ -289,9 +293,9 @@ def motif_similarities(
         "braycurtis",
     )
     orig = count_mat.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))
-    assert (
-        orig.height == 0 or orig.height == 1
-    ), "There should only be one non-generated sequence in the set"
+    assert orig.height == 0 or orig.height == 1, (
+        "There should only be one non-generated sequence in the set"
+    )
     if orig.height == 1:
         orig_vec = orig.drop("sequence_name")
     else:
@@ -358,10 +362,15 @@ def motif_spacings(
             start_col="start",
             end_col="stop",
             width_range=width_range,
+            min_motifs=min_motifs,
         ).with_columns(pl.lit(g[0]).alias("sequence_name"))
+        if corr.is_empty():
+            corr = pl.DataFrame({"sequence_name": g[0], "lacks_motifs": True})
+        else:
+            corr = corr.with_columns(pl.lit(False).alias("lacks_motifs"))
         spatial_tmp.append(corr)
 
-    spatial_corr = pl.concat(spatial_tmp)
+    spatial_corr = pl.concat(spatial_tmp, how="diagonal_relaxed")
     return cv_results, spatial_corr
 
 
