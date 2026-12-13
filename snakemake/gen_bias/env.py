@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pickle
 from collections import defaultdict
+from copy import deepcopy
 from pathlib import Path
 from typing import Literal, TypeAlias
 
@@ -464,6 +465,7 @@ def model_relations(models: dict) -> dict:
         },
     }
     """
+    models = deepcopy(models)
     model_groups = defaultdict(lambda: defaultdict(dict))
     param_groups = defaultdict(lambda: defaultdict(dict))
     for mname, v in models.items():
