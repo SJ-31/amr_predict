@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 
+from __future__ import annotations
+
 from collections.abc import Callable, Sequence
 from importlib import util
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import h5py
 import numpy as np
 import polars as pl
 import scipy.stats as stats
+from attrs import define
+from sklearn.decomposition import PCA
 from statsmodels.stats.multitest import multipletests
 
 if TYPE_CHECKING:
@@ -20,9 +25,11 @@ except ImportError:
 
     def load_file_as_module(name, location):
         spec = util.spec_from_file_location(name, location)
-        module = util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
+        if spec and spec.loader:
+            module = util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        raise ValueError("Module not found")
 
     env = load_file_as_module("snakemake", here("snakemake", "gen_bias", "env.py"))
 
@@ -31,6 +38,34 @@ except ImportError:
 - `deviation` is shorthand for the difference between measures on the
 generated sequences and that of the original prompt sequence
 """
+
+
+@define
+class PCAResult:
+    x: np.ndarray
+    meta: pl.DataFrame
+    explained_variance: np.ndarray
+    explained_variance_ratio: np.ndarray
+    components: np.ndarray
+
+    @classmethod
+    def new(cls, pca: PCA, x: pl.DataFrame, *cols_drop) -> PCAResult:
+        fitted = pca.fit_transform(x.drop(cols_drop).to_numpy())
+        return cls(
+            x=fitted,
+            meta=x.select(cols_drop),
+            explained_variance=pca.explained_variance_,
+            explained_variance_ratio=pca.explained_variance_ratio_,
+            components=pca.components_,
+        )
+
+    def save(self, filename: Path | str):
+        with h5py.File(filename, "w") as f:
+            f["x"] = self.x
+            for col in self.meta.columns:
+                f[f"meta/{col}"] = self.meta[col].to_list()
+            f["explained_variance"] = self.explained_variance
+            f["explained_variance_ratio"] = self.explained_variance_ratio
 
 
 def dominance_matrix(
@@ -96,9 +131,9 @@ def compare_descriptors(
     for df, n in zip(dfs, names):
         descriptors |= set(df.columns) - {"id"}
         orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
-        assert (
-            orig.height == 1
-        ), "There should only be one measure for the original prompt."
+        assert orig.height == 1, (
+            "There should only be one measure for the original prompt."
+        )
         vals = orig.drop("id").row(0, named=True)
         oris[n] = vals
         df = df.with_columns(pl.lit(n).alias("name"))
@@ -137,7 +172,7 @@ def compare_descriptors(
         .cast({"value": pl.Float64, "name": str})
     )
     joined = deviation_long.join(
-        all_wins.rename({"descriptor": "variable"}),
+        all_wins.rename({"group": "variable"}),
         on=["name", "variable"],
     ).join(
         pl.DataFrame(test_pr_tmp).rename({"descriptor": "variable"}),
@@ -225,11 +260,19 @@ def compare_motifs(
         names=list(motif_dist_self.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
     )
+    ncc_wider = (
+        pl.concat(spatial_corr.values())
+        .pivot(index=["sequence_name", "group"], values="ncc", on="index")
+        .unique("sequence_name")
+        .drop("0")
+    )
+    pca = PCA()
+    res = PCAResult.new(pca, ncc_wider, "sequence_name", "group")
+    return
 
-    # TODO: also want to show consistency, but that's probably
-    # best displayed with the R script
 
-    # TODO: Plot PCA
+# TODO: also want to show consistency, but that's probably
+# best displayed with the R script
 
 
 def as_frame(d: dict[str, Path], **kws) -> dict[str, pl.DataFrame]:
