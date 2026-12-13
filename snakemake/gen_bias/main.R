@@ -30,3 +30,7 @@ read_pca_result <- function(filename) {
   )
   result
 }
+
+# Plots to create
+# - Distribution plots for CV and spatial correlation
+# highlighting the natural vs. generated sequences

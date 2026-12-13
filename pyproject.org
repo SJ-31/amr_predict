@@ -51,7 +51,7 @@ dependencies = [
 ]
 #+end_src
 
-* Pyright configuration
+* Lsp configuration
 #+name: conda
 #+begin_src emacs-lisp :var env="base" :results value
 (if-let* ((stdout (shell-command-to-string "conda env list"))
