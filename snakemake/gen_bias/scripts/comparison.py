@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
+from functools import reduce
 from importlib import util
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import h5py
 import numpy as np
 import polars as pl
 import scipy.stats as stats
 from attrs import define
+from scipy.spatial.distance import cdist
 from sklearn.decomposition import PCA
 from statsmodels.stats.multitest import multipletests
 
@@ -48,13 +50,16 @@ class PCAResult:
     explained_variance: np.ndarray
     explained_variance_ratio: np.ndarray
     components: np.ndarray
+    variable_names: list
 
     @classmethod
     def new(cls, pca: PCA, x: pl.DataFrame, *cols_drop) -> PCAResult:
-        fitted = pca.fit_transform(x.drop(cols_drop).to_numpy())
+        dropped = x.drop(cols_drop)
+        fitted = pca.fit_transform(dropped.to_numpy())
         return cls(
             x=fitted,
             meta=x.select(cols_drop),
+            variable_names=dropped.columns,
             explained_variance=pca.explained_variance_,
             explained_variance_ratio=pca.explained_variance_ratio_,
             components=pca.components_,
@@ -449,5 +454,118 @@ def main():
     ncc_pca.save(snakemake.output["spatial_corr_pca"])
 
 
+def global_pca():
+    from sklearn.preprocessing import StandardScaler
+
+    outputs: dict[str, list[Path]] = snakemake.params["outputs"]
+    models: dict = snakemake.params["model_dict"]
+    join_cols = ["sequence_name", "prompt", "model"]
+
+    def get_spatial_deviation(
+        df: pl.DataFrame, which: Literal["cv", "spatial_corr"]
+    ) -> pl.LazyFrame:
+        if which == "cv":
+            df = df.select("cv", *join_cols)
+            prompt_cv = df.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))[
+                "cv"
+            ][0]
+            df = df.filter(
+                ~pl.col("sequence_name").str.ends_with("-TRIMMED")
+            ).with_columns(cv=pl.col("cv") - prompt_cv)
+        else:
+            df = (
+                df.select("ncc", "index", *join_cols)
+                .pivot(index=join_cols, values="ncc", on="index")
+                .drop("0")
+            )
+            no_prompt = df.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED"))
+            dist = cdist(
+                no_prompt.drop("sequence_name").to_numpy(),
+                df.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))
+                .drop("sequence_name")
+                .to_numpy(),
+            )
+            df = pl.DataFrame(
+                {
+                    "sequence_name": no_prompt["sequence_name"],
+                    "ncc_dist": dist[:, 0],
+                }
+            ).join(df.select(join_cols), on="sequence_name")
+        return df.lazy()
+
+    def get_annotate_df(path: Path) -> pl.LazyFrame:
+        if path.suffix == ".parquet":
+            df = pl.scan_parquet(path)
+        else:
+            df = pl.scan_csv(path)
+
+        m: dict = models[path.parent.stem]
+        df = df.with_columns(
+            pl.lit(path.stem).alias("prompt").str.replace("-.*", ""),
+            pl.lit(m["kws"]["model_name"]).alias("model"),
+            pl.lit(m["kws"].get("temperature", None)).alias("temperature"),
+        )
+        return df
+
+    all_seq_deviation = pl.concat(
+        [
+            get_annotate_df(o)
+            .rename({"id": "sequence_name"})
+            .with_columns(
+                sim_percent=pl.col("n_matches")
+                / pl.min_horizontal(["length1", "length2"])
+            )
+            .select("sim_percent", *join_cols)
+            for o in outputs["nuc_similarity"]
+            if o.stem.endswith("-to_prompt")
+        ]
+    )
+    all_motif_deviation = pl.concat(
+        [
+            get_annotate_df(o).rename({"value": "motif_bc_sim"})
+            for o in outputs["motif_distances"]
+            if o.stem.endswith("-to_prompt")
+        ]
+    )
+    all_cv_deviation = pl.concat(
+        [
+            get_spatial_deviation(get_annotate_df(o).collect(), "cv")
+            for o in outputs["motifs_spatial_distribution"]
+            if o.stem.endswith("-cv")
+        ]
+    )
+    all_ncc_deviation = pl.concat(
+        [
+            get_spatial_deviation(get_annotate_df(o).collect(), "spatial_corr")
+            for o in outputs["motifs_spatial_distribution"]
+            if o.stem.endswith("-spatial_correlation")
+        ]
+    )
+    together = reduce(
+        lambda x, y: x.join(y, how="outer", on=join_cols),
+        [all_seq_deviation, all_cv_deviation, all_motif_deviation, all_ncc_deviation],
+    ).collect()
+    scaler = StandardScaler()
+    pca = PCA()
+
+    # TODO: [2026-12-13 Sun] also include the evolutionary distance when that's done
+
+    together = pl.concat(
+        [
+            pl.DataFrame(
+                scaler.fit_transform(together.drop(join_cols).to_numpy()),
+                schema=together.drop(join_cols).columns,
+            ),
+            together,
+        ],
+        how="horizontal",
+    )
+    res = PCAResult.new(pca, together, *join_cols)
+    res.save(snakemake.output[0])
+
+
 if __name__ == "__main__":
-    main()
+    if snakemake.rule == "global_pca":
+        global_pca()
+    else:
+        main()
