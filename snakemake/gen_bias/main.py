@@ -75,6 +75,7 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
     G : nx.DiGraph
         DiGraph storing ncbi taxonomy relations
     """
+    lca = lca.strip()
     result: dict = {
         "kmer_ambiguous": 0,
         "kmer_unknown": 0,
@@ -93,15 +94,20 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
         descendants = [str(d) for d in nx.descendants(G, classified_taxid)]
         descendants.append(str(classified_taxid))
         mapping.update({d: "kmer_direct" for d in descendants})
-    counts: pl.DataFrame = (
-        pl.DataFrame(
-            map(lambda x: x.split(":"), lca.split(" ")),
-            schema={"taxid": str, "count": int},
+    try:
+        counts: pl.DataFrame = (
+            pl.DataFrame(
+                map(lambda x: x.split(":"), lca.split(" ")),
+                schema={"taxid": str, "count": int},
+            )
+            .with_columns(pl.col("taxid"))
+            .group_by("taxid")
+            .agg(pl.col("count").sum())
         )
-        .with_columns(pl.col("taxid"))
-        .group_by("taxid")
-        .agg(pl.col("count").sum())
-    )
+    except pl.exceptions.ShapeError as e:
+        print("DEBUG: Problematic LCA")
+        print(f"lca {lca}")
+        raise e
     agg: dict = (
         counts.with_columns(
             pl.col("taxid")
@@ -434,9 +440,9 @@ def fmt_prompts():
     full_seq = SeqIO.read(prompt_full, "fasta")
     trimmed = SeqRecord(Seq(str(full_seq.seq).removeprefix(prompt_seq)))
     if data.get("prompt_from_full", True):
-        assert (
-            str(trimmed.seq) != str(full_seq.seq)
-        ), "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
+        assert str(trimmed.seq) != str(full_seq.seq), (
+            "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
+        )
 
     for seq, suffix in zip((full_seq, trimmed), ("", "_trimmed")):
         translated = translate(seq).sequence
