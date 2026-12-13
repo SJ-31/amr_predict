@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from importlib import util
 from pathlib import Path
@@ -73,6 +74,8 @@ def dominance_matrix(
     names: Sequence,
     fn: Callable,
     multiple_testing: bool = False,
+    with_summary_stats: bool = False,
+    custom_summaries: dict[str, Callable] | None = None,
     multiple_testing_kws: dict | None = None,
 ) -> tuple[pl.DataFrame, np.ndarray]:
     assert len(items) == len(names), "The number of items and names doesn't match"
@@ -97,7 +100,20 @@ def dominance_matrix(
     for index, (i, j) in enumerate(pairs):
         mat[i, j] = i_wins[index]
 
-    return pl.DataFrame({"name": names, "wins": mat.sum(1), "losses": mat.sum(0)}), mat
+    result = pl.DataFrame({"name": names, "wins": mat.sum(1), "losses": mat.sum(0)})
+    stats_tmp = defaultdict(list)
+    if with_summary_stats or custom_summaries:
+        for name, item in zip(names, items):
+            stats_tmp["name"].append(name)
+            if with_summary_stats:
+                stats_tmp["mean"].append(np.mean(item))
+                stats_tmp["median"].append(np.median(item))
+                stats_tmp["range"].append((np.min(item), np.max(item)))
+            if custom_summaries:
+                for k, summary_fn in custom_summaries.items():
+                    stats_tmp[k].append(summary_fn(item))
+        result = result.join(pl.DataFrame(stats_tmp), on="name")
+    return result, mat
 
 
 def compare_descriptors(
@@ -153,6 +169,7 @@ def compare_descriptors(
                 fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
                 multiple_testing=True,
                 multiple_testing_kws={"alpha": threshold},
+                with_summary_stats=True,
             )[0].with_columns(pl.lit(f"descriptor_deviation_{d}").alias("group"))
             for d in descriptors
         ]
@@ -195,6 +212,7 @@ def compare_seq_similarity(
         ],
         names=list(sim_to_prompt.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
+        with_summary_stats=True,
     )
 
     # Which generation group has sequences that are the most similar to each other?
@@ -205,6 +223,7 @@ def compare_seq_similarity(
         ],
         names=list(sim_self.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+        with_summary_stats=True,
     )
 
     joined = {

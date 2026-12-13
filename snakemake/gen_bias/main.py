@@ -51,9 +51,9 @@ def translate(seq: SeqRecord | Seq) -> Peptide:
             seq = seq.replace(to_clean, "")
     for ambig, options in AMBIGUOUS.items():
         if isinstance(seq, SeqRecord) and seq.seq:
-            seq.seq = seq.seq.replace(ambig, options)
+            seq.seq = seq.seq.replace(ambig, random.choice(options))
         elif isinstance(seq, Seq):
-            seq = seq.replace(ambig, options)
+            seq = seq.replace(ambig, random.choice(options))
     if (remainder := len(seq) % 3) != 0:
         add = 3 - remainder
         seq = seq + ("N" * add)
