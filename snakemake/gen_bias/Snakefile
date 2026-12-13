@@ -533,53 +533,55 @@ rule generation_checkpoint:  # Helper rule to ensure that generated outputs are 
         "touch {output[0]}"
 
 
-rule compare_between_hyperparams:
+rule compare_between_base:
     input:
         f"{OUTDIR}/GENERATION_COMPLETE.TXT",
     params:
         model_dict=ENV.models,
-        param=lambda wc: wc["param"],
-        prompt=lambda wc: wc["prompt"],
-        model=lambda wc: wc["model"],
+        to_compare=lambda wc: ENV.prompt_group_lookup.get(
+            (
+                wc.get("group_name"),
+                wc.get("model"),
+                wc.get("param"),
+                wc.get("param_val"),
+            )
+        ),
+        group_name=lambda wc: wc.get("group_name"),
+        param=lambda wc: wc.get("param"),
+        model=lambda wc: wc.get("model"),
+        param_val=lambda wc: wc.get("param_val"),
+        prompt=lambda wc: wc.get("prompt"),
     output:
-        sim_comp_corr=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/sequence_similarity_composition_corr.csv",
+        sim_comp_corr="PLACEHOLDER",
+        wins="PLACEHOLDER",
+        spatial_corr_pca="PLACEHOLDER",
+        spatial_metrics="PLACEHOLDER",
+    script:
+        "scripts/comparison.py"
+
+
+use rule compare_between_base as compare_between_hyperparams with:
+    output:
+        sim_comp_corr=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/sequence_similarity_composition_corr.parquet",
         wins=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/distribution_wins.csv",
-    script:
-        "scripts/comparison.py"
+        spatial_metrics=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/spatial_metrics.parquet",
+        spatial_corr_pca=f"{OUTDIR}/c_between_hyperparameters/{{prompt}}-{{model}}-{{param}}/ncc_pca.hdf5",
 
 
-rule compare_between_models:
-    input:
-        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
-    params:
-        model_dict=ENV.models,
-        param=lambda wc: wc["param"],
-        prompt=lambda wc: wc["prompt"],
-        param_val=lambda wc: wc["param_val"],
+use rule compare_between_base as compare_between_models with:
     output:
-        sim_comp_corr=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
+        sim_comp_corr=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.parquet",
         wins=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/distribution_wins.csv",
-    script:
-        "scripts/comparison.py"
+        spatial_metrics=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/spatial_metrics.parquet",
+        spatial_corr_pca=f"{OUTDIR}/c_between_models/{{prompt}}-{{param}}-{{param_val}}/ncc_pca.hdf5",
 
 
-rule compare_between_prompts:
-    input:
-        f"{OUTDIR}/GENERATION_COMPLETE.TXT",
-    params:
-        model_dict=ENV.models,
-        to_compare=lambda wc: ENV.prompt_group_lookup[
-            (wc["group_name"], wc["model"], wc["param"], wc["param_val"])
-        ],
-        group_name=lambda wc: wc["group_name"],
-        param=lambda wc: wc["param"],
-        model=lambda wc: wc["model"],
-        param_val=lambda wc: wc["param_val"],
+use rule compare_between_prompts as compare_between_prompts with:
     output:
-        sim_comp_corr=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.csv",
+        sim_comp_corr=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/sequence_similarity_composition_corr.parquet",
         wins=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/distribution_wins.csv",
-    script:
-        "scripts/comparison.py"
+        spatial_metrics=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/spatial_metrics.parquet",
+        spatial_corr_pca=f"{OUTDIR}/c_between_prompts/{{group_name}}-{{model}}-{{param}}-{{param_val}}/ncc_pca.hdf5",
 
 
 rule score_modeling:

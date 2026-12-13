@@ -275,33 +275,70 @@ def compare_motifs(
     # Which group has the greatest deviation in motif composition,
     # measured with Bray-Curtis similarity?
     wins_deviation, _ = dominance_matrix(
-        [df["value"] for df in motif_dist_self.values()],
-        names=list(motif_dist_self.keys()),
+        [df["value"] for df in motif_dist_to_prompt.values()],
+        names=list(motif_dist_to_prompt.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
     )
+    # Which group tends to produce sequences that are more similar to each other by
+    # composition?
+    wins_consistency, _ = dominance_matrix(
+        [df["value"] for df in motif_dist_self.values()],
+        names=list(motif_dist_self.keys()),
+        fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+    )
+    cv_all = pl.concat(cv.values()).rename(
+        {"significant": "cv_significant", "N": "n_motifs"}
+    )
+
     ncc_wider = (
         pl.concat(spatial_corr.values())
         .pivot(index=["sequence_name", "group"], values="ncc", on="index")
         .unique("sequence_name")
         .drop("0")
+        .join(
+            cv_all.select(["sequence_name", "group", "cv_significant", "n_motifs"]),
+            how="left",
+            on=["sequence_name", "group"],
+        )
     )
     pca = PCA()
     res = PCAResult.new(pca, ncc_wider, "sequence_name", "group")
-    return
+    wins_consistency = wins_consistency.with_columns(
+        pl.lit("motif_composition_similarity").alias("group")
+    )
+    wins_deviation = wins_deviation.with_columns(
+        pl.lit("motif_composition_deviation").alias("group")
+    )
+    return (
+        wins_deviation,
+        wins_consistency,
+        res,
+        ncc_wider.join(
+            cv_all.drop("sigma", "mu", "left_ci", "right_ci"),
+            on=["sequence_name", "group"],
+        ),
+    )
 
 
-# TODO: also want to show consistency, but that's probably
-# best displayed with the R script
-
-
-def as_frame(d: dict[str, Path], **kws) -> dict[str, pl.DataFrame]:
+def as_frame(
+    d: dict[str, Path], group_col: str = "group", **kws
+) -> dict[str, pl.DataFrame]:
     check_p = next(iter(d.values()))
     if check_p.suffix == ".csv":
-        return {k: pl.read_csv(v, **kws) for k, v in d.items()}
+        return {
+            k: pl.read_csv(v, **kws).with_columns(pl.lit(k).alias(group_col))
+            for k, v in d.items()
+        }
     elif check_p.suffix == ".parquet":
-        return {k: pl.read_parquet(v, **kws) for k, v in d.items()}
+        return {
+            k: pl.read_parquet(v, **kws).with_columns(pl.lit(k).alias(group_col))
+            for k, v in d.items()
+        }
     elif check_p.suffix == ".tsv":
-        return {k: pl.read_csv(v, **kws) for k, v in d.items()}
+        return {
+            k: pl.read_csv(v, **kws).with_columns(pl.lit(k).alias(group_col))
+            for k, v in d.items()
+        }
     raise ValueError("Extension not recognized!")
 
 
@@ -334,11 +371,6 @@ def main():
 
     outdir = PARAMS["outdir"]
     relations = env.model_relations(PARAMS["model_dict"])
-    wins_tmp: list[pl.DataFrame] = []
-    target_outputs: dict[env.TARGETS, Callable] = {
-        "nuc_similarity": compare_seq_similarity,
-        "protein_descriptors": compare_descriptors,
-    }
     kws = kws | {
         "relations": relations,
         "outdir": outdir,
@@ -346,7 +378,6 @@ def main():
         "check_exists": True,
     }
 
-    result = {}
     descriptors = env.create_comparison_groups(
         target_output="protein_descriptors", **kws
     )
@@ -378,12 +409,44 @@ def main():
     motif_dist_self = env.create_comparison_groups(
         target_output="motifs_distances", suffix="-self", ext="parquet", **kws
     )
+    cv = env.create_comparison_groups(
+        target_output="motifs_spatial_distribution", suffix="-cv", **kws
+    )
+    spatial_corr = env.create_comparison_groups(
+        target_output="motifs_spatial_distribution",
+        suffix="-spatial_correlation",
+        ext="parquet",
+        **kws,
+    )
     motif_dist_prompt = env.create_comparison_groups(
         target_output="motifs_distances", suffix="-to_prompt", ext="parquet", **kws
     )
+    motif_sim_wins, motif_deviation_wins, ncc_pca, spatial_metrics_joined = (
+        compare_motifs(
+            motif_dist_self=as_frame(motif_dist_self),
+            motif_dist_to_prompt=as_frame(motif_dist_prompt),
+            cv=as_frame(cv),
+            spatial_corr=as_frame(spatial_corr),
+        )
+    )
 
-    wins_tmp.append(descriptor_wins)
-    wins_tmp.append(nuc_sequence_deviation_wins)
+    # TODO: [2026-12-13 Sun] just need one more comparison for the
+    # distribution of evolutionary distances
+
+    all_wins = pl.concat(
+        [
+            descriptor_wins,
+            motif_sim_wins,
+            motif_deviation_wins,
+            nuc_sequence_deviation_wins,
+        ],
+        how="diagonal_relaxed",
+    )
+
+    nuc_sequence_corr.write_parquet(snakemake.output["sim_comp_corr"])
+    all_wins.write_csv(snakemake.output["wins"])
+    spatial_metrics_joined.write_parquet(snakemake.output["spatial_metrics"])
+    ncc_pca.save(snakemake.output["spatial_corr_pca"])
 
 
 if __name__ == "__main__":
