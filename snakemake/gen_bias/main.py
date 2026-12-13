@@ -11,6 +11,8 @@ try:
     ic.configureOutput("dbg: ", includeContext=True)
 except ImportError:  # Graceful fallback if IceCream isn't installed.
     ic = lambda *a: None if not a else (a[0] if len(a) == 1 else a)  # noqa
+import random
+
 import networkx as nx
 import numpy as np
 import polars as pl
@@ -29,16 +31,29 @@ INPUT = snakemake.input
 OUTPUT = snakemake.output
 WC = snakemake.wildcards
 
+random.seed(RNG)
+
+AMBIGUOUS: dict[str, tuple] = {
+    "R": ("A", "G"),
+    "Y": ("C", "T"),
+    "S": ("G", "C"),
+    "W": ("A", "T"),
+    "K": ("G", "T"),
+    "M": ("A", "C"),
+}
+
 
 def translate(seq: SeqRecord | Seq) -> Peptide:
-    if " " in seq and isinstance(seq, SeqRecord):
-        seq.seq = seq.seq.replace(" ", "")
-    elif " " in seq:
-        seq = seq.replace(" ", "")
-    if "_" in seq and isinstance(seq, SeqRecord):
-        seq.seq = seq.seq.replace("_", "")
-    elif "_" in seq:
-        seq = seq.replace("_", "")
+    for to_clean in ("_", " ", "|"):
+        if isinstance(seq, SeqRecord) and seq.seq:
+            seq.seq = seq.seq.replace(to_clean, "")
+        elif isinstance(seq, Seq):
+            seq = seq.replace(to_clean, "")
+    for ambig, options in AMBIGUOUS.items():
+        if isinstance(seq, SeqRecord) and seq.seq:
+            seq.seq = seq.seq.replace(ambig, options)
+        elif isinstance(seq, Seq):
+            seq = seq.replace(ambig, options)
     if (remainder := len(seq) % 3) != 0:
         add = 3 - remainder
         seq = seq + ("N" * add)
