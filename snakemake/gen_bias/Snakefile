@@ -257,6 +257,20 @@ rule sort_k2_hits:
         "main.py"
 
 
+rule get_best_k2_hits:
+    input:
+        f"{OUTDIR}/taxonomy_k2/{{model}}/{{prompt}}.csv",
+    params:
+        digraph=ENV.taxonomy_pkl,
+        scored_ranks=ENV.scored_ranks,
+        true_taxid=lambda wc: int(P2D[wc["prompt"]]["taxid"]),
+    output:
+        best_hits=f"{OUTDIR}/taxonomy_k2/{{model}}/{{prompt}}-best_hits.csv",
+        summary_stats=f"{OUTDIR}/taxonomy_k2/{{model}}/{{prompt}}-summary.json",
+    script:
+        "main.py"
+
+
 rule classify_mmseqs2:
     input:
         generated=f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",

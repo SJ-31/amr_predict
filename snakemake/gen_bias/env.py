@@ -271,6 +271,7 @@ class SnakeEnv:
     resources: dict = field(validator=validators.instance_of(dict))
     n: int
     fimo: FindMotifs
+    scored_ranks: tuple[str] = field(converter=tuple)
     motif_metrics: MotifMetrics
     meta: pl.DataFrame = field(
         converter=lambda x: pl.read_csv(

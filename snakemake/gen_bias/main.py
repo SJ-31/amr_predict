@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import pickle
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -446,6 +447,71 @@ def sort_k2_hits():
         dfs.append(df)
     df = pl.concat(dfs, how="diagonal_relaxed")
     df.write_csv(OUTPUT[0])
+
+
+def get_best_k2_hits():
+    lca_df = pl.scan_csv(INPUT[0])
+    true_taxid: int = PARAMS["true_taxid"]
+    scored_ranks = PARAMS["scored_ranks"]
+    with open(PARAMS["digraph"], "rb") as f:
+        G: nx.DiGraph = pickle.load(f)
+    tmp: dict = defaultdict(list)
+    n_unique = len(lca_df.collect()["id"].unique())
+    best_hits = (
+        lca_df.unique(["id", "taxid", "kmer_direct"])
+        .with_columns(
+            pl.col("kmer_direct")
+            .rank("ordinal", descending=True)
+            .over("id")
+            .alias("rank")
+        )
+        .filter(pl.col("rank") == 1)
+        .collect()
+    )
+    true_lineage = rank2lineage_ids(true_taxid, G, scored_ranks)
+    assert len(best_hits["id"].unique()) == n_unique, (
+        "BUG: some sequence ids were dropped"
+    )
+    for row in best_hits.iter_rows(named=True):
+        if not row["classified"]:
+            continue
+        pred: int = row["taxid"]
+        score_true = k2_distance_score(
+            row["lca"], true_taxid, G, scored_ranks, true_lineage=true_lineage
+        )
+        tmp["id"].append(id)
+        tmp["taxid"].append(pred)
+        tmp["score_true"].append(score_true)
+        if pred in G:
+            pred_rank = G.nodes[pred]["rank"]
+            true_matching = true_lineage[pred_rank]
+            score_pred = k2_distance_score(row["lca"], pred, G, scored_ranks)
+            if true_matching == true_taxid:
+                score_true_matching = score_true
+            else:
+                score_true_matching = k2_distance_score(
+                    row["lca"], true_matching, G, scored_ranks
+                )
+            tmp["score_pred"].append(score_pred)
+            tmp["pred_rank"].append(pred_rank)
+            tmp["score_true_matching_pred_rank"].append(score_true_matching)
+        else:
+            tmp["score_pred"].append(0)
+            tmp["score_true_matching_pred_rank"].append(0)
+            tmp["pred_rank"].append(None)
+            tmp["taxid_specificity"] = 0
+
+    df = best_hits.join(pl.DataFrame(tmp), on=["id", "taxid"], how="left")
+    containing_rank, common_id, gini = get_common_taxid(
+        best_hits["lca"].to_list(), G, ranks=scored_ranks
+    )
+    df.write_csv(OUTPUT["best_hits"])
+    with open(OUTPUT["summary_stats"], "w") as f:
+        json.dump(
+            {"common_rank": containing_rank, "common_taxid": common_id, "gini": gini}, f
+        )
+    # TODO: common rank and gini impurity can just be displayed visually, no need
+    # for testing
 
 
 def score_modeling():
