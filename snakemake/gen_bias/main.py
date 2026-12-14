@@ -147,6 +147,36 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
     return result
 
 
+def k2_distance_score(
+    lca: str,
+    true_taxid: int,
+    G: nx.DiGraph,
+    ranks: tuple[str, ...] = ("species", "genus", "family", "order", "class"),
+) -> float:
+    kmer_total = sum(map(lambda x: int(x.split(":")[1]), lca.split(" ")))
+
+    true_lineage = {
+        r: id
+        for id in nx.ancestors(G, true_taxid)
+        if (r := G.nodes[id].get("rank")) in ranks
+    }
+    try:
+        true_lineage[G.nodes[true_taxid]["rank"]] = true_taxid
+    except KeyError:
+        raise ValueError("`true_taxid` must be assignable to a taxonomic rank")
+    ranks = tuple([r for r in ranks if r in true_lineage.keys()])
+
+    max_score = kmer_total * len(ranks)
+    score_acc, count_offset = 0, 0
+    for i, rank in enumerate(ranks):
+        clade_true = true_lineage[rank]
+        counts = parse_k2_lca(lca, clade_true, G)
+        direct = counts["kmer_direct"] - count_offset
+        score_acc += (len(ranks) - i) * direct
+        count_offset += direct
+    return score_acc / max_score
+
+
 def get_nearest_dist(file: Path | str, prefix: str = "query_") -> pl.DataFrame:
     """
     For each generated sequence, return the distance to the nearest
