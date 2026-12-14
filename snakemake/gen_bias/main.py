@@ -153,6 +153,23 @@ def k2_distance_score(
     G: nx.DiGraph,
     ranks: tuple[str, ...] = ("species", "genus", "family", "order", "class"),
 ) -> float:
+    """
+    Compute a score representing how close a kraken2 taxonomic assignment is to some
+    true taxon.
+
+    The score ranges from 0 (worst) - 1 (best), and is 1 when all kmers in the LCA string
+    are assigned to `true_taxid`
+
+    It is 0 when there no kmers could be assigned to taxa in the lineage `true_taxid`,
+        with respect to the taxonomic ranks defined in `ranks`.
+
+    Parameters
+    ----------
+    ranks : tuple[str, ...]
+        Ranks at which to score kmers. Must be ordered with highest specificity first.
+        Include only low-level taxa (e.g. 'species', 'genus')
+        for a more stringent version of the score
+    """
     kmer_total = sum(map(lambda x: int(x.split(":")[1]), lca.split(" ")))
 
     true_lineage = {
