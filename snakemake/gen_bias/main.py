@@ -212,13 +212,21 @@ def get_common_taxid(
     taxids: Sequence,
     G: nx.DiGraph,
     ranks=("species", "genus", "family", "order", "class"),
-) -> tuple[str, int]:
+) -> tuple[str, int, dict]:
     """
-    Return the most specific rank and taxid that `taxids` have in common
+    Return a tuple of
+    1, 2 The most specific rank and taxid that `taxids` have in common.
+    3 Dictionary containing the Gini impurities at each rank
     """
+    ranks_df = pl.from_dicts(rank2lineage_ids(t, G, ranks) for t in taxids)
+    gini = {}
+    for col in ranks_df.columns:
+        freqs = ranks_df.filter(pl.col(col).is_not_null())[col].value_counts(
+            normalize=True
+        )
+        gini[col] = (freqs["proportion"] * (1 - freqs["proportion"])).sum()
     agg_ranks = (
-        pl.from_dicts(rank2lineage_ids(t, G, ranks) for t in set(taxids))
-        .unpivot(variable_name="rank", value_name="taxid")
+        ranks_df.unpivot(variable_name="rank", value_name="taxid")
         .group_by("rank")
         .agg(pl.col("taxid"))
         .with_columns(
@@ -228,13 +236,13 @@ def get_common_taxid(
     )
     common = agg_ranks.filter(pl.col("n_unique") == 1)
     if common.is_empty():
-        return "", 0
+        return "", 0, gini
     elif common.height > 1:
         as_dict = dict(zip(common["rank"], common["taxid"]))
         for rank in ranks:
             if rank in as_dict:
-                return rank, as_dict[rank]
-    return common["rank"][0], common["taxid"][0]
+                return rank, as_dict[rank], gini
+    return common["rank"][0], common["taxid"][0], gini
 
 
 def get_nearest_dist(file: Path | str, prefix: str = "query_") -> pl.DataFrame:
