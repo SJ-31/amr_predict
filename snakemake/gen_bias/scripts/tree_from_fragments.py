@@ -5,9 +5,8 @@ import json
 import os
 import shutil
 import subprocess as sp
-from pathlib import Path
-
 import tomllib
+from pathlib import Path
 
 """
 Python script implementing the pipelines described in
@@ -32,13 +31,14 @@ DEPENDENCIES: dict[str, tuple] = {
 }
 
 
-def validate_cfg(file: Path) -> None:
-    with open(file, "r") as f:
+def validate_cfg(file: Path) -> dict:
+    with open(file, "rb") as f:
         cfg: dict = tomllib.load(f)
     if "threshold" in cfg:
         assert isinstance(cfg["threshold"], int)
     if "molecule" in cfg:
         assert cfg["molecule"] in {"dna", "rna", "aa"}
+    return cfg
 
 
 class Pipeline:
@@ -71,9 +71,9 @@ class Pipeline:
     def get_flags(self, command: str, overrides: dict) -> str:
         if command in self.cfg:
             command_dct = self.cfg[command] | overrides
-            assert isinstance(
-                command_dct, dict
-            ), f"The provided configuration for {command} is not a dictionary"
+            assert isinstance(command_dct, dict), (
+                f"The provided configuration for {command} is not a dictionary"
+            )
         else:
             command_dct = overrides
         return " ".join({f"--{k} {v}" for k, v in command_dct.items()})
@@ -217,9 +217,11 @@ def parse_args():
         action="store",
     )
     try:
-        args = vars(parser.parse_known_args())
+        args = vars(parser.parse_known_args()[0])
         cfg: dict = validate_cfg(args["config"])
-    except TypeError:
+        print("INFO: custom configuration")
+        print(cfg)
+    except TypeError as e:
         cfg = {}
     parser.add_argument(
         "-i",
