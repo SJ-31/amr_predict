@@ -437,6 +437,16 @@ def main():
 
     # TODO: [2026-12-13 Sun] just need one more comparison for the
     # distribution of evolutionary distances
+    #
+    # [2026-12-14 Mon] For kraken2 best_hits data, want to answer the following questions
+    # 1. Which group produces the most specific taxonomic assignments?
+    #   Use the `score_pred` column
+    #   The group that is the least, then, is the most uncertain
+    # 2. Which group produces sequences that are most similar to the true taxon?
+    #   Use `score_true`
+    # 3. Which group produces sequences that are most novel?
+    #   Use `score_pred` - `score_true_matching_pred_rank`
+    # 4. Which group
 
     all_wins = pl.concat(
         [

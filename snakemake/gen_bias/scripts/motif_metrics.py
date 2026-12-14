@@ -379,7 +379,7 @@ def motif_spacings(
 
 def main():
     params = snakemake.params
-    df = pl.read_csv(snakemake.input[0], separator="\t")
+    df = pl.read_csv(snakemake.input[0], separator="\t", infer_schema_length=None)
     summary, d_self, to_prompt = motif_similarities(df)
 
     if params["scale_type"] == "logarithmic":

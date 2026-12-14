@@ -2,6 +2,7 @@
 
 import os
 import pickle
+from collections.abc import Sequence
 
 # [2026-11-17 Tue] TODO: move this into the main script when finished
 from importlib import util
@@ -162,3 +163,30 @@ alf = pl.concat(frames.values(), how="diagonal_relaxed")
 
 assigned = 7215
 true_taxid = 7245
+
+df = pl.read_csv(gdir / "taxonomy_k2/evo2_t0/d_yakuba_coi_amplified.csv")
+
+best_hits = (
+    df.unique(["id", "taxid", "kmer_direct"])
+    .with_columns(
+        pl.col("kmer_direct").rank("ordinal", descending=True).over("id").alias("rank")
+    )
+    .filter(pl.col("rank") == 1)
+)
+
+taxids = set(best_hits["taxid"].unique())
+
+with open(Path(os.environ["XDG_CACHE_HOME"]) / "tax_digraph.pkl", "rb") as f:
+    G = pickle.load(f)
+
+
+def rank2lineage_ids(
+    taxid: int, G: nx.DiGraph, ranks=("species", "genus", "family", "order", "class")
+) -> dict:
+    lin = {
+        r: id
+        for id in nx.ancestors(G, taxid)
+        if (r := G.nodes[id].get("rank")) in ranks
+    }
+    lin[G.nodes[taxid]["rank"]] = taxid
+    return lin
