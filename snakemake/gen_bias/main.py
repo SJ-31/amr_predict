@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import pickle
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from itertools import combinations
 from pathlib import Path
@@ -81,6 +82,18 @@ def translate(seq: SeqRecord | Seq) -> Peptide:
     return Peptide(str(translated.seq))
 
 
+def rank2lineage_ids(
+    taxid: int, G: nx.DiGraph, ranks=("species", "genus", "family", "order", "class")
+) -> dict:
+    lin = {
+        r: id
+        for id in nx.ancestors(G, taxid)
+        if (r := G.nodes[id].get("rank")) in ranks
+    }
+    lin[G.nodes[taxid]["rank"]] = taxid
+    return lin
+
+
 def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
     """
     Parse kraken2's LCA string to count the number of k-mers assigned
@@ -111,7 +124,11 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
         descendants = []
         result["unclassified"] = True
     else:
-        descendants = [str(d) for d in nx.descendants(G, classified_taxid)]
+        try:
+            descendants = [str(d) for d in nx.descendants(G, classified_taxid)]
+        except nx.NetworkXError:
+            print(f"WARNING: node {classified_taxid} is not in the digraph")
+            return result
         descendants.append(str(classified_taxid))
         mapping.update({d: "kmer_direct" for d in descendants})
     try:
@@ -149,13 +166,14 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
 
 def k2_distance_score(
     lca: str,
-    true_taxid: int,
+    ref_taxid: int,
     G: nx.DiGraph,
     ranks: tuple[str, ...] = ("species", "genus", "family", "order", "class"),
+    true_lineage: dict | None = None,
 ) -> float:
     """
     Compute a score representing how close a kraken2 taxonomic assignment is to some
-    true taxon.
+    reference taxon.
 
     The score ranges from 0 (worst) - 1 (best), and is 1 when all kmers in the LCA string
     are assigned to `true_taxid`
@@ -172,15 +190,11 @@ def k2_distance_score(
     """
     kmer_total = sum(map(lambda x: int(x.split(":")[1]), lca.split(" ")))
 
-    true_lineage = {
-        r: id
-        for id in nx.ancestors(G, true_taxid)
-        if (r := G.nodes[id].get("rank")) in ranks
-    }
-    try:
-        true_lineage[G.nodes[true_taxid]["rank"]] = true_taxid
-    except KeyError:
-        raise ValueError("`true_taxid` must be assignable to a taxonomic rank")
+    if not true_lineage:
+        try:
+            true_lineage = rank2lineage_ids(ref_taxid, G, ranks=ranks)
+        except KeyError:
+            raise ValueError("`true_taxid` must be assignable to a taxonomic rank")
     ranks = tuple([r for r in ranks if r in true_lineage.keys()])
 
     max_score = kmer_total * len(ranks)
@@ -192,6 +206,35 @@ def k2_distance_score(
         score_acc += (len(ranks) - i) * direct
         count_offset += direct
     return score_acc / max_score
+
+
+def get_common_taxid(
+    taxids: Sequence,
+    G: nx.DiGraph,
+    ranks=("species", "genus", "family", "order", "class"),
+) -> tuple[str, int]:
+    """
+    Return the most specific rank and taxid that `taxids` have in common
+    """
+    agg_ranks = (
+        pl.from_dicts(rank2lineage_ids(t, G, ranks) for t in set(taxids))
+        .unpivot(variable_name="rank", value_name="taxid")
+        .group_by("rank")
+        .agg(pl.col("taxid"))
+        .with_columns(
+            pl.col("taxid").list.n_unique().alias("n_unique"),
+            pl.col("taxid").list.first(),
+        )
+    )
+    common = agg_ranks.filter(pl.col("n_unique") == 1)
+    if common.is_empty():
+        return "", 0
+    elif common.height > 1:
+        as_dict = dict(zip(common["rank"], common["taxid"]))
+        for rank in ranks:
+            if rank in as_dict:
+                return rank, as_dict[rank]
+    return common["rank"][0], common["taxid"][0]
 
 
 def get_nearest_dist(file: Path | str, prefix: str = "query_") -> pl.DataFrame:
