@@ -12,6 +12,7 @@ try:
 except ImportError:  # Graceful fallback if IceCream isn't installed.
     ic = lambda *a: None if not a else (a[0] if len(a) == 1 else a)  # noqa
 import random
+from types import SimpleNamespace
 
 import networkx as nx
 import numpy as np
@@ -24,7 +25,26 @@ from scipy.spatial.distance import pdist, squareform
 
 if TYPE_CHECKING:
     from snakemake.iocontainers import snakemake
-PARAMS: dict = snakemake.params
+try:
+    PARAMS: dict = snakemake.params
+except NameError:
+    snakemake = SimpleNamespace(
+        input=SimpleNamespace(),
+        output=SimpleNamespace(),
+        params=SimpleNamespace(),
+        wildcards=SimpleNamespace(),
+        config={},
+        resources=SimpleNamespace(),
+        threads=4,
+        log="",
+        bench_record=None,
+        rule="",
+        rules=SimpleNamespace(),
+        configfiles=[],
+        conda_prefix="",
+    )
+
+
 RCONFIG: dict = snakemake.config.get(snakemake.rule, {})
 RNG: int = snakemake.config.get("rng", 20021031)
 INPUT = snakemake.input

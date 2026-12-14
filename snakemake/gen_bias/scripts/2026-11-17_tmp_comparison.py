@@ -1,10 +1,13 @@
 #!/usr/bin/env ipython
 
+import os
+import pickle
 
 # [2026-11-17 Tue] TODO: move this into the main script when finished
 from importlib import util
 from pathlib import Path
 
+import networkx as nx
 import numpy as np
 import plotnine as gg
 import polars as pl
@@ -19,8 +22,11 @@ gdir = here("data", "remote", "2026-09-16_gen_bias")
 
 def load_file_as_module(name, location):
     spec = util.spec_from_file_location(name, location)
-    module = util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    if spec and spec.loader:
+        module = util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    else:
+        raise ValueError("module could not be loaded")
     return module
 
 
@@ -36,6 +42,7 @@ def load_file_as_module(name, location):
 
 
 mod = load_file_as_module("snakemake", here("snakemake", "gen_bias", "env.py"))
+main = load_file_as_module("snakemake", here("snakemake", "gen_bias", "main.py"))
 comp = load_file_as_module(
     "snakemake", here("snakemake", "gen_bias", "scripts", "comparison.py")
 )
@@ -44,7 +51,8 @@ met = load_file_as_module(
 )
 
 with open(here("snakemake", "gen_bias", "all_models.yaml")) as f:
-    model_relations = mod.model_relations(yte.process_yaml(f)["models"])
+    models = yte.process_yaml(f)["models"]
+    model_relations = mod.model_relations(models)
 
 hyperparam_compare = mod.create_comparison_groups(
     model_relations,
@@ -128,22 +136,29 @@ wins, mat = comp.dominance_matrix(
 
 # * Motif comparisons
 
+from sklearn.decomposition import PCA, SparsePCA
+
 hparam = mod.create_comparison_groups(
     model_relations,
     how="between_param_values",
     outdir=gdir,
-    target_output="motifs",
+    target_output="motifs_spatial_distribution",
     prompt="e_coli_16s_no_v",
-    model="evo-1-131k-base",
-    ext="tsv",
+    model="evo2_7b",
+    suffix="-cv",
+    ext="csv",
     param="temperature",
     check_exists=False,
 )
-hparam = {k: pl.read_csv(v, separator="\t") for k, v in hparam.items() if v.exists()}
 
-scales = np.linspace(1, 650, num=50, dtype=int)
-
-spacings = {
-    k: met.motif_spacings(v, L=650, width_range=(10, 20), length_scales=scales)
+frames = {
+    k: pl.read_csv(v).with_columns(pl.lit(k).alias("group"))
     for k, v in hparam.items()
+    if v.exists()
 }
+
+alf = pl.concat(frames.values(), how="diagonal_relaxed")
+
+
+assigned = 7215
+true_taxid = 7245
