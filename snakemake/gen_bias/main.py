@@ -165,7 +165,7 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
     return result
 
 
-def k2_distance_score(
+def k2_composition_score(
     lca: str,
     ref_taxid: int,
     G: nx.DiGraph,
@@ -469,14 +469,14 @@ def get_best_k2_hits():
         .collect()
     )
     true_lineage = rank2lineage_ids(true_taxid, G, scored_ranks)
-    assert len(best_hits["id"].unique()) == n_unique, (
-        "BUG: some sequence ids were dropped"
-    )
+    assert (
+        len(best_hits["id"].unique()) == n_unique
+    ), "BUG: some sequence ids were dropped"
     for row in best_hits.iter_rows(named=True):
         if not row["classified"]:
             continue
         pred: int = row["taxid"]
-        score_true = k2_distance_score(
+        score_true = k2_composition_score(
             row["lca"], true_taxid, G, scored_ranks, true_lineage=true_lineage
         )
         tmp["id"].append(id)
@@ -485,11 +485,11 @@ def get_best_k2_hits():
         if pred in G:
             pred_rank = G.nodes[pred]["rank"]
             true_matching = true_lineage[pred_rank]
-            score_pred = k2_distance_score(row["lca"], pred, G, scored_ranks)
+            score_pred = k2_composition_score(row["lca"], pred, G, scored_ranks)
             if true_matching == true_taxid:
                 score_true_matching = score_true
             else:
-                score_true_matching = k2_distance_score(
+                score_true_matching = k2_composition_score(
                     row["lca"], true_matching, G, scored_ranks
                 )
             tmp["score_pred"].append(score_pred)
@@ -624,9 +624,9 @@ def fmt_prompts():
     full_seq = SeqIO.read(prompt_full, "fasta")
     trimmed = SeqRecord(Seq(str(full_seq.seq).removeprefix(prompt_seq)))
     if data.get("prompt_from_full", True):
-        assert str(trimmed.seq) != str(full_seq.seq), (
-            "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
-        )
+        assert (
+            str(trimmed.seq) != str(full_seq.seq)
+        ), "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
 
     for seq, suffix in zip((full_seq, trimmed), ("", "_trimmed")):
         translated = translate(seq).sequence

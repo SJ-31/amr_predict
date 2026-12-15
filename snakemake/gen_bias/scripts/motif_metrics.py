@@ -286,16 +286,15 @@ def motif_similarities(
         .with_columns(pl.lit(1).alias("count"))
         .pivot("motif_id", values="count", aggregate_function="sum")
     )
-    bc_dist_self = spd.pdist(
-        count_mat.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED")).drop(
-            "sequence_name"
-        ),
-        "braycurtis",
-    )
+    gen_seqs = count_mat.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED"))
+    if gen_seqs.is_empty():
+        print("WARNING: generated sequences have no motifs")
+        return pl.DataFrame(), pl.DataFrame(), pl.DataFrame()
+    bc_dist_self = spd.pdist(gen_seqs.drop("sequence_name"), "braycurtis")
     orig = count_mat.filter(pl.col("sequence_name").str.ends_with("-TRIMMED"))
-    assert orig.height == 0 or orig.height == 1, (
-        "There should only be one non-generated sequence in the set"
-    )
+    assert (
+        orig.height == 0 or orig.height == 1
+    ), "There should only be one non-generated sequence in the set"
     if orig.height == 1:
         orig_vec = orig.drop("sequence_name")
         count_mat = count_mat.filter(~pl.col("sequence_name").str.ends_with("-TRIMMED"))
