@@ -372,7 +372,10 @@ def motif_spacings(
             corr = corr.with_columns(pl.lit(False).alias("lacks_motifs"))
         spatial_tmp.append(corr)
 
-    spatial_corr = pl.concat(spatial_tmp, how="diagonal_relaxed")
+    if spatial_tmp:
+        spatial_corr = pl.concat(spatial_tmp, how="diagonal_relaxed")
+    else:
+        spatial_corr = pl.DataFrame()
     return cv_results, spatial_corr
 
 
