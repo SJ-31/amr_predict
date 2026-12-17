@@ -1,7 +1,9 @@
 Imports:
     tidyverse,
     ggplot2,
-    rhdf5
-
+    rhdf5,
+    glue,
+    phytools,
+    caper
 Suggests:
     here
