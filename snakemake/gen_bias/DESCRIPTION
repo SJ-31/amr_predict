@@ -1,6 +1,7 @@
 Imports:
     tidyverse,
     ggplot2,
+    castor,
     rhdf5,
     glue,
     phytools,
