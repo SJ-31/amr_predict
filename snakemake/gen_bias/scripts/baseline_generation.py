@@ -32,6 +32,7 @@ def parse_args() -> dict:
     parser.add_argument(
         "-t", "--type", default="composition", help="Baseline type", action="store"
     )
+    parser.add_argument("--model_name", default=None, help="", action="store")
     parser.add_argument(
         "--prepend_prompt_to_output",
         help="Prepend prompt to output sequences.",
