@@ -527,6 +527,7 @@ def create_comparison_groups(
     suffix: str = "",
     prefix: str = "",
     ext: str = "csv",
+    custom_compare: list[str] | None = None,
 ) -> dict[str, Path]:
     """Organize workflow outputs into groups for comparison
 
@@ -539,6 +540,8 @@ def create_comparison_groups(
           controls for parameter value, prompt, and the parameter type
         between_prompts - varies prompt
           controls for model, prompt, and the parameter type
+    custom_compare : list[str] | None
+        Optional name of models to always include in the comparison
     Returns
     -------
     Dictionary mapping name of independent variable to output file
@@ -559,7 +562,7 @@ def create_comparison_groups(
             "The prompt, parameter value, parameter group must be given when comparing across models"
         )
         result = {
-            k: o / v / f"{prompt}.{ext}"
+            k: o / v / f"{prefix}{prompt}{suffix}.{ext}"
             for k, v in relations["param_groups"][param][param_value].items()
         }
     else:
@@ -572,9 +575,24 @@ def create_comparison_groups(
             "The prompts to compare, parameter value, parameter group must be given when comparing across prompts"
         )
         result = {
-            p: o / relations["model_groups"][model][param][param_value] / f"{p}.{ext}"
+            p: o
+            / relations["model_groups"][model][param][param_value]
+            / f"{prefix}{p}{suffix}.{ext}"
             for p in prompts_compare
         }
+        if custom_compare is not None and custom_compare:
+            for c in custom_compare:
+                result.update(
+                    {c: o / c / f"{prefix}{p}{suffix}.{ext}" for p in prompts_compare}
+                )
+    if (
+        custom_compare is not None
+        and custom_compare
+        and how in {"between_models", "between_param_values"}
+    ):
+        result.update(
+            {c: o / c / f"{prefix}{prompt}{suffix}.{ext}" for c in custom_compare}
+        )
     if check_exists:
         for k, v in result.items():
             assert v.exists(), f"file {v} does not exist"
