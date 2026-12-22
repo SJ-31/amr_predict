@@ -325,6 +325,15 @@ def compare_motifs(
     )
 
 
+def compare_evo_dist():
+    # TODO: [2026-12-22 Tue] you want to compare...
+    # 1. the placement metrics produced by Gappa (see edpl, dist, hist, and per_query)
+    # produced by the snakemake rule
+    # 2. d statistic for the prompt set
+    # 3. Nearest neighbors and closest distance
+    raise NotImplementedError()
+
+
 def as_frame(
     d: dict[str, Path], group_col: str = "group", **kws
 ) -> dict[str, pl.DataFrame]:

@@ -404,7 +404,19 @@ rule place_on_reference_tree:
         """
 
 
-# rule placement_metrics:
+rule placement_metrics:
+    # TODO: [2026-12-22 Tue] unfinished
+    input:
+        tree=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/epa_result.newick",
+    output:
+        nearest=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/nearest.csv",
+    params:
+        collapse_by_supportcollapse_by_support=lambda wc: P2D[wc["prompt"]].get(
+            "collapse_by_support", -1
+        ),
+        tax_labels=lambda wc: P2D[wc["prompt"]]["tree_labels"] or "",
+        gen_prefix=lambda wc: wc["model"],
+        d_n_perm=ENV.placement_metrics.d_n_perm,
 
 
 rule extract_distances:

@@ -21,6 +21,25 @@ alrt <- list(
   )
 )
 
+
+test_place <- glue(
+  "{treedir}//LTP/subsampled_tree/2026-12-17_test_placement/gap/epa_result.newick"
+)
+# NOTE: [2026-12-22 Tue] Need to use the unlabeled grafted tree and
+# remap the labels again because R tools have trouble
+# reading the placement tree after the labels have been assigned by gappa
+
+collapsed <- read.tree(
+  text = system2(
+    "gotree",
+    c("collapse", "support", "-s", 70, "-i", test_place),
+    stdout = TRUE
+  )
+)
+
+
+placement <- read.tree(test_place)
+
 tree <- read.tree(alrt$ltp)
 df <- data.frame(
   names = tree$tip.label,
@@ -35,11 +54,6 @@ tree <- phytools::midpoint.root(tree)
 tree$node.label <- NULL # TODO: need to find some other way
 # to retain the support of nodes. Or don't, and just report the metrics
 # from this script
-phylo <- comparative.data(tree, df, "names")
-
-# REVIEW: super slow, be careful when running
-
-res <- phylo.d(phylo, binvar = generated, permut = 5)
 
 dfile <- "/home/shannc/Bio_SDD/stem_synology/chula_mount/shannc/repos/amr_predict/ref_trees/PDE12/dist.txt"
 
