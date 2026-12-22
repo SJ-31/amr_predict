@@ -225,6 +225,11 @@ class BetweenPrompts:
 
 
 @define
+class PlacementMetrics:
+    d_n_perm: int = 100  # Number of permutations used to compute d statistic
+
+
+@define
 class ComparisonGroups:
     between_hyperparameters: list[BetweenHparams] = field(factory=list)
     between_models: list[BetweenModels] = field(factory=list)
@@ -301,6 +306,7 @@ class SnakeEnv:
     gen_batch_size: int = 15
     with_modal: bool = False
     parasail: ParasailParams = field(factory=ParasailParams)
+    placement_metrics: PlacementMetrics = field(factory=PlacementMetrics)
     resource_mappings: dict[str, str] = field(factory=dict)
     prompts: list[str] = field(init=False, factory=list)
     prompt2data: dict[str, dict] = field(init=False, factory=dict)
