@@ -328,12 +328,14 @@ rule place_on_reference_tree:
         generated=f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",
         prompt_full=f"{PROMPTS_FULL}_trimmed/{{prompt}}.fasta",
         prompt=f"{PROMPTS}/{{prompt}}.fasta",
+    threads: ENV.get_threads("place_on_reference_tree")
     params:
         tree=lambda wc: P2D[wc["prompt"]]["tree_file"],
         tree_model=lambda wc: P2D[wc["prompt"]]["tree_model"],
         msa=lambda wc: P2D[wc["prompt"]]["msa"],
         tax_labels=lambda wc: P2D[wc["prompt"]]["tree_labels"] or "",
         taxonkit_db=ENV.taxonkit_db,
+        threads=ENV.get_threads("place_on_reference_tree"),
     output:
         d=directory(f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}"),
         profile=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/profile.tsv",
@@ -355,14 +357,14 @@ rule place_on_reference_tree:
            echo 'Error: tree must be rooted'
         fi
         
-        mafft --add <(cat {input.generated} {input.prompt} {input.prompt_full}) --keeplength {params.msa} | \
+        mafft --add <(cat {input.generated} {input.prompt} {input.prompt_full}) --threads {params.threads} --keeplength {params.msa} | \
                 seqkit grep -f <(seqkit seq -n {params.msa}) -v > {output.query}
         
-        epa-ng -s {params.msa} -t {params.tree} \
+        epa-ng -s {params.msa} -t {params.tree} --threads {params.threads} \
             -q {output.query} -m {params.tree_model} -w {output.d}
 
         if [[ -z {params.tax_labels} ]]; then
-             gotree labels -i {params.tree} | taxonkit lineage > {output.labels}
+             gotree labels -i {params.tree} --threads {params.threads} | taxonkit lineage --threads {params.threads} > {output.labels}
         else
              cp {params.tax_labels} {output.labels}
         fi
@@ -375,7 +377,7 @@ rule place_on_reference_tree:
                 --out-dir {output.d}
         gappa examine graft --jplace-path {output.epa} \
                 --out-dir {output.d}
-        gotree matrix -i {output.grafted} --metric brlen > {output.dist} 
+        gotree matrix -i {output.grafted} --metric brlen --threads {params.threads} > {output.dist} 
         """
 
 

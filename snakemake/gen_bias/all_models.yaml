@@ -18,6 +18,7 @@ resource_mappings:
 threads:
   similarity: 4
   classify_mmseqs2: 4
+  place_on_reference_tree: 4
 
 models:
   ?for i, temp in enumerate(temp_range):
