@@ -200,6 +200,7 @@ class BetweenHparams:
     param: str
     prompt: str
     model: str
+    custom_compare: list[str] | None = None
 
 
 @define
@@ -207,6 +208,7 @@ class BetweenModels:
     param: str
     param_value: str
     prompt: str
+    custom_compare: list[str] | None = None
 
 
 @define
@@ -216,6 +218,7 @@ class BetweenPrompts:
     param_value: str
     model: str
     prompts_compare: list[str]
+    custom_compare: list[str] | None = None
 
 
 @define
