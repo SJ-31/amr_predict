@@ -173,11 +173,6 @@ rule describe_protein_seqs:
         "main.py"
 
 
-# rule compare_protein_descriptors:
-# TODO: after getting the values from rule above, compare them
-# across prompt groups
-
-
 rule find_motifs:
     input:
         generated=f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",

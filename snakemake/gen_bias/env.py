@@ -151,6 +151,9 @@ SCHEMA: pa.DataFrameSchema = pa.DataFrameSchema(
         "batch_size": pa.Column(
             int, nullable=True, checks=pa.Check.greater_than(0), coerce=True
         ),
+        "collapse_by_support": pa.Column(
+            int, nullable=True, coerce=True, checks=pa.Check.greater_than_or_equal_to(0)
+        ),
         # "tree_file": pa.Column(
         #     str,
         #     checks=pa.Check(lambda x: Path(x).exists(), element_wise=True),
