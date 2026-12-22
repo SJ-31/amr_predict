@@ -21,6 +21,11 @@ threads:
   place_on_reference_tree: 4
 
 models:
+  baseline_comp:
+    script: ""
+    kws:
+      type: composition
+      model_name: random_baseline
   ?for i, temp in enumerate(temp_range):
     ?f"evo_t{i}":
       script: scripts/evo_design.py

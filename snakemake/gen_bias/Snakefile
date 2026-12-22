@@ -70,6 +70,34 @@ rule fmt_prompts:
         "main.py"
 
 
+rule generate_baseline:
+    input:
+        truncated=f"{PROMPTS}/{{prompt}}.fasta",
+        full=f"{PROMPTS_FULL}/{{prompt}}.fasta",
+    output:
+        f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",
+        f"{OUTDIR}/generated/{{model}}/{{prompt}}.csv",
+    params:
+        kws=lambda wc: ENV.model_kws(wc["model"]),
+        n=lambda wc: P2D[wc["prompt"]].get("n", ENV.n) or ENV.n,
+        length=lambda wc: P2D[wc["prompt"]]["gen_length"],
+        rng=ENV.rng,
+    shell:
+        """
+        python scripts/baseline_generation.py {params.kws} \
+                --prompt {input[0]} \
+                --prompt_full {input[1]} \
+                --output {output[0]} \
+                --prefix "{wildcards.model}|" \
+                --seq_len {params.length} \
+                --seed {params.rng} \
+                --no-prepend_prompt_to_output \
+                --subtract_prompt_len \
+                --num {params.n} \
+                --output_scores {output[1]}        
+        """
+
+
 rule generate:
     output:
         f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",
@@ -91,6 +119,8 @@ rule generate:
         **ENV.get_resources("generate"),
     singularity:
         lambda wc: ENV.model_image(wc["model"])
+    wildcard_constraints:
+        model="^(?!baseline)",
     shell:
         """
         export HF_HOME='{params.hf}'
