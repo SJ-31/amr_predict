@@ -1,4 +1,5 @@
 library(rhdf5)
+library(glue)
 library(ggplot2)
 library(tidyverse)
 
@@ -34,3 +35,21 @@ read_pca_result <- function(filename) {
 # Plots to create
 # - Distribution plots for CV and spatial correlation
 # highlighting the natural vs. generated sequences
+
+#' Plot generated sequences placed on reference tree
+#'
+#' @description
+#' @param d value of the d statistic from `phylo.d`
+#' @param jaccard mean jaccard similarity of neighborhood sets
+plot_placement <- function(tree, gen_prefix, prompt_name, d, jaccard) {
+  library(ggtree)
+  plot <- ggtree(tree) %<+%
+    data.frame(
+      node = seq_along(tree$tip.label),
+      generated = str_starts(tree$tip.label, gen_prefix),
+      size = ifelse(str_starts(tree$tip.label, gen_prefix), 1, NA)
+    ) +
+    geom_tippoint(aes(fill = generated, color = generated, size = size)) +
+    ggtitle(prompt_name, subtitle = glue("D = {d}\nAverage Jaccard Distance = {jaccard}")) +
+    guides(fill = "none", color = "none", size = "none")
+}
