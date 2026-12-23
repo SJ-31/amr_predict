@@ -83,7 +83,7 @@ def translate(seq: SeqRecord | Seq) -> Peptide:
     try:
         translated = seq.translate()
     except TranslationError as e:
-        print(f"ERROR: Cannot translate problematic sequence {e}")
+        print(f"ERROR: Cannot translate problematic sequence {seq}")
         raise e
     return Peptide(str(translated.seq))
 
@@ -333,11 +333,11 @@ def seq_composition(fasta: Path, vocab: Sequence) -> pl.DataFrame:
 
 
 def translate_fasta() -> None:
+    gen = [
+        f">{seq.id}\n{translate(seq).sequence}"
+        for seq in SeqIO.parse(INPUT[0], "fasta")
+    ]
     with open(OUTPUT[0], "w") as f:
-        gen = [
-            f">{seq.id}\n{translate(seq).sequence}"
-            for seq in SeqIO.parse(INPUT[0], "fasta")
-        ]
         f.write("\n".join(gen))
 
 
@@ -474,9 +474,9 @@ def get_best_k2_hits():
         .collect()
     )
     true_lineage = rank2lineage_ids(true_taxid, G, scored_ranks)
-    assert len(best_hits["id"].unique()) == n_unique, (
-        "BUG: some sequence ids were dropped"
-    )
+    assert (
+        len(best_hits["id"].unique()) == n_unique
+    ), "BUG: some sequence ids were dropped"
     for row in best_hits.iter_rows(named=True):
         if not row["classified"]:
             continue
@@ -629,9 +629,9 @@ def fmt_prompts():
     full_seq = SeqIO.read(prompt_full, "fasta")
     trimmed = SeqRecord(Seq(str(full_seq.seq).removeprefix(prompt_seq)))
     if data.get("prompt_from_full", True):
-        assert str(trimmed.seq) != str(full_seq.seq), (
-            "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
-        )
+        assert (
+            str(trimmed.seq) != str(full_seq.seq)
+        ), "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
 
     for seq, suffix in zip((full_seq, trimmed), ("", "_trimmed")):
         translated = translate(seq).sequence
