@@ -1,0 +1,21 @@
+Bootstrap: docker
+From: bioconductor/tidyverse:latest
+
+%files
+    .Rprofile           /opt/project/.Rprofile
+    renv.lock           /opt/project/renv.lock
+    renv/activate.R     /opt/project/renv/activate.R
+    renv/settings.json  /opt/project/renv/settings.json
+
+%post
+    export RENV_PATHS_LIBRARY=/opt/renv/library
+    export RENV_PATHS_CACHE=/opt/renv/cache
+    export RENV_CONFIG_CACHE_SYMLINKS=FALSE
+    apt-get update && apt-get install --no-install-recommends -y cmake libcurl4-openssl-dev libfontconfig1-dev libfreetype6-dev libfribidi-dev libglpk-dev libharfbuzz-dev libicu-dev libjpeg-dev libpng-dev libssl-dev libtiff-dev libuv1-dev libwebp-dev libx11-dev libxml2-dev make pandoc zlib1g-dev \
+        && apt-get clean && rm -rf /var/lib/apt/lists/*
+    cd /opt/project
+    R -s -e "renv::restore(prompt = FALSE)"
+
+%environment
+    export RENV_PATHS_LIBRARY=/opt/renv/library
+    export RENV_PATHS_CACHE=/opt/renv/cache
