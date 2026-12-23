@@ -100,6 +100,7 @@ build_if_not_exists () {
     fi                    
 }
 
+build_if_not_exists R
 build_if_not_exists evo_design
 build_if_not_exists meme
 build_if_not_exists parasail
