@@ -24,7 +24,7 @@ get_nearest <- function(tree, target_prefix) {
 }
 
 get_neighborhood <- function(tree, tips, n_forward = 5, n_backward = 5) {
-  lapply(tips, \(t) {
+  tb <- lapply(tips, \(t) {
     nb <- castor::extract_tip_neighborhood(
       tree,
       t,
@@ -39,6 +39,16 @@ get_neighborhood <- function(tree, tips, n_forward = 5, n_backward = 5) {
       mutate(query = t)
   }) |>
     bind_rows()
+  jc <- pivot_wider(
+    mutate(tb, val = 1),
+    id_cols = query,
+    names_from = label,
+    values_from = val,
+    values_fill = 0
+  ) |>
+    select(-query) |>
+    vegan::vegdist(method = "jaccard")
+  list(neighbors = tb, jaccard = 1 - jc)
 }
 
 main <- function() {
@@ -89,18 +99,16 @@ main <- function() {
     n_forward = snakemake@params[["neighbors_n_forward"]],
     n_backward = snakemake@params[["neighbors_n_backward"]]
   )
-  #
-  # TODO: do something with the neighborhood
-  # maybe degree of overlap?
 
   # Get D statistic for generated sequences
   phylo <- caper::comparative.data(tree, df, "names")
   res_d <- caper::phylo.d(phylo, binvar = generated, permut = d_n_perm)
   d_list <- list(
     D = res_d$DEstimate,
-    Pval1 = res_d$Pval1,
-    Pval0 = res_d$Pval0,
-    Parameters = res_d$Parameters
+    jaccard_mean = mean(neighborhoods$jaccard),
+    D_Pval1 = res_d$Pval1,
+    D_Pval0 = res_d$Pval0,
+    D_Parameters = res_d$Parameters
   )
 
   # Write outputs
