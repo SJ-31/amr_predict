@@ -61,7 +61,7 @@ main <- function() {
 
   if (snakemake@params[["collapse_by_support"]]) {
     min_support <- snakemake@params[["collapse_by_support"]]
-    tree <- phylo::read.tree(
+    tree <- read.tree(
       text = system2(
         "gotree",
         c("collapse", "support", "-s", min_support, "-i", tree_file),
@@ -69,7 +69,7 @@ main <- function() {
       )
     )
   } else {
-    tree <- phylo::read.tree(tree_file)
+    tree <- read.tree(tree_file)
   }
   gen_prefix <- snakemake@params[["gen_prefix"]]
   d_n_perm <- snakemake@params[["d_n_perm"]]
@@ -113,4 +113,6 @@ main <- function() {
   write_csv(nearest, snakemake@output[["nearest"]])
 }
 
-main()
+if (exists("snakemake")) {
+  main()
+}
