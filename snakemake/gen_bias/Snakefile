@@ -407,12 +407,14 @@ rule placement_metrics:
     # TODO: [2026-12-22 Tue] unfinished
     input:
         tree=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/epa_result.newick",
+        prompt_full=f"{PROMPTS_FULL}_trimmed/{{prompt}}.fasta",
+        # NOTE: Need to use the unlabeled grafted tree and
+        # remap the labels again because R tools have trouble
+        # reading the placement tree after the labels have been assigned by gappa
     output:
         nearest=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/nearest.csv",
     params:
-        collapse_by_supportcollapse_by_support=lambda wc: P2D[wc["prompt"]].get(
-            "collapse_by_support", -1
-        ),
+        collapse_by_support=lambda wc: P2D[wc["prompt"]].get("collapse_by_support", -1),
         tax_labels=lambda wc: P2D[wc["prompt"]]["tree_labels"] or "",
         gen_prefix=lambda wc: wc["model"],
         d_n_perm=ENV.placement_metrics.d_n_perm,

@@ -53,21 +53,7 @@ get_neighborhood <- function(tree, tips, n_forward = 5, n_backward = 5) {
 
 main <- function() {
   tree_file <- snakemake@input[["tree"]]
-  if (!file.exists(snakemake@params[["tree_labels"]])) {
-    tax_labels <- read_tsv(
-      I(system2(
-        "taxonkit",
-        c("lineage"),
-        input = collapsed$tip.label,
-        stdout = TRUE
-      )),
-      col_names = c("taxid", "lineage", "name", "rank")
-    )
-  } else {
-    tax_labels <- read_tsv(snakemake@params[["tree_labels"]])
-    assert_subset(colnames(tax_labels), c("taxid", "lineage", "name", "rank"))
-    stopifnot("taxid" %in% colnames(tax_labels), "taxid must be a column name")
-  }
+  prompt_full <- read.FASTA(snakemake@input[["prompt_full"]])
 
   if (snakemake@params[["collapse_by_support"]]) {
     min_support <- snakemake@params[["collapse_by_support"]]
@@ -81,6 +67,23 @@ main <- function() {
   } else {
     tree <- read.tree(tree_file)
   }
+
+  if (!file.exists(snakemake@params[["tree_labels"]])) {
+    tax_labels <- read_tsv(
+      I(system2(
+        "taxonkit",
+        c("lineage", "-n", "-r"),
+        input = tree$tip.label,
+        stdout = TRUE
+      )),
+      col_names = c("taxid", "lineage", "name", "rank")
+    )
+  } else {
+    tax_labels <- read_tsv(snakemake@params[["tree_labels"]])
+    assert_subset(colnames(tax_labels), c("taxid", "lineage", "name", "rank"))
+    stopifnot("taxid" %in% colnames(tax_labels), "taxid must be a column name")
+  }
+
   gen_prefix <- snakemake@params[["gen_prefix"]]
   d_n_perm <- snakemake@params[["d_n_perm"]]
   if (!is.rooted(tree)) {
@@ -92,7 +95,19 @@ main <- function() {
     generated = prefix_mask
   )
 
-  nearest <- get_nearest(tree, gen_prefix)
+  nearest <- get_nearest(tree, gen_prefix) |>
+    rename(dist_nearest = distance) |>
+    left_join(tax_labels, by = join_by(x$label_nearest == y$taxid)) |>
+    mutate(
+      dist_prompt = map_dbl(
+        label,
+        \(x) {
+          castor::get_pairwise_distances(tree, x, names(prompt_full)[1])
+        }
+      )
+    ) |>
+    relocate(c("label", starts_with("dist")), .before = everything())
+
   neighborhoods <- get_neighborhood(
     tree,
     prefix_mask,
@@ -105,7 +120,7 @@ main <- function() {
   res_d <- caper::phylo.d(phylo, binvar = generated, permut = d_n_perm)
   d_list <- list(
     D = res_d$DEstimate,
-    jaccard_mean = mean(neighborhoods$jaccard),
+    jaccard_neighbors_mean = mean(neighborhoods$jaccard),
     D_Pval1 = res_d$Pval1,
     D_Pval0 = res_d$Pval0,
     D_Parameters = res_d$Parameters
