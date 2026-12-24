@@ -161,7 +161,9 @@ def main(args: dict):
             output_seqs.extend(cur_seqs)
             output_scores.extend(cur_scores)
     if any("|" in s for s in output_seqs):
-        output_seqs = [clean_seq(s) if "|" in s else s for s in output_seqs]
+        output_seqs = [
+            clean_seq(s) if ("|" in s or ";" in s) else s for s in output_seqs
+        ]
 
     if args["prepend_prompt_to_output"]:
         print("Prepending prompt...")
