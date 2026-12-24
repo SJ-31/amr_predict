@@ -77,6 +77,8 @@ rule generate_baseline:
     output:
         f"{OUTDIR}/generated/{{model}}/{{prompt}}.fasta",
         f"{OUTDIR}/generated/{{model}}/{{prompt}}.csv",
+    wildcard_constraints:
+        model="baseline.*",
     params:
         kws=lambda wc: ENV.model_kws(wc["model"]),
         n=lambda wc: P2D[wc["prompt"]].get("n", ENV.n) or ENV.n,
@@ -94,7 +96,7 @@ rule generate_baseline:
                 --no-prepend_prompt_to_output \
                 --subtract_prompt_len \
                 --num {params.n} \
-                --output_scores {output[1]}        
+                --output_scores {output[1]}
         """
 
 
@@ -120,7 +122,7 @@ rule generate:
     singularity:
         lambda wc: ENV.model_image(wc["model"])
     wildcard_constraints:
-        model="^(?!baseline)",
+        model="(?!baseline).*",
     shell:
         """
         export HF_HOME='{params.hf}'
@@ -343,9 +345,6 @@ rule sort_mmseqs_hits:
         f"{OUTDIR}/taxonomy_mmseqs/{{model}}/{{prompt}}.csv",
     script:
         "main.py"
-
-
-# TODO: can add an option here to use papara or UPP instead of mafft for re-alignment
 
 
 rule place_on_reference_tree:
