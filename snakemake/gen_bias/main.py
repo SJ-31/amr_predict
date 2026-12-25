@@ -211,7 +211,10 @@ def k2_composition_score(
         direct = counts["kmer_direct"] - count_offset
         score_acc += (len(ranks) - i) * direct
         count_offset += direct
-    return score_acc / max_score
+    try:
+        return score_acc / max_score
+    except ZeroDivisionError:
+        return 0
 
 
 def get_common_taxid(
@@ -224,7 +227,7 @@ def get_common_taxid(
     1, 2 The most specific rank and taxid that `taxids` have in common.
     3 Dictionary containing the Gini impurities at each rank
     """
-    ranks_df = pl.from_dicts(rank2lineage_ids(t, G, ranks) for t in taxids)
+    ranks_df = pl.from_dicts(rank2lineage_ids(t, G, ranks) for t in taxids if t in G)
     gini = {}
     for col in ranks_df.columns:
         freqs = ranks_df.filter(pl.col(col).is_not_null())[col].value_counts(
@@ -478,19 +481,25 @@ def get_best_k2_hits():
         len(best_hits["id"].unique()) == n_unique
     ), "BUG: some sequence ids were dropped"
     for row in best_hits.iter_rows(named=True):
-        if not row["classified"]:
+        if row["unclassified"]:
             continue
         pred: int = row["taxid"]
         score_true = k2_composition_score(
             row["lca"], true_taxid, G, scored_ranks, true_lineage=true_lineage
         )
-        tmp["id"].append(id)
+        tmp["id"].append(row["id"])
         tmp["taxid"].append(pred)
         tmp["score_true"].append(score_true)
         if pred in G:
             pred_rank = G.nodes[pred]["rank"]
-            true_matching = true_lineage[pred_rank]
+            true_matching = true_lineage.get(pred_rank)
             score_pred = k2_composition_score(row["lca"], pred, G, scored_ranks)
+            if not true_matching:
+                print(
+                    f"WARNING: rank of predicted taxon could not be matched ({pred_rank}), using family instead"
+                )
+                score_true_matching = 0
+                true_matching = true_lineage["family"]
             if true_matching == true_taxid:
                 score_true_matching = score_true
             else:
