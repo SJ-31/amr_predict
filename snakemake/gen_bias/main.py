@@ -426,7 +426,7 @@ def describe_protein_seqs() -> None:
     combined.write_csv(OUTPUT["vals"])
 
 
-def sort_k2_hits():
+def merge_k2_hits():
     dfs = []
     with open(PARAMS["digraph"], "rb") as f:
         G: nx.DiGraph = pickle.load(f)
@@ -515,8 +515,6 @@ def get_best_k2_hits():
         json.dump(
             {"common_rank": containing_rank, "common_taxid": common_id, "gini": gini}, f
         )
-    # TODO: common rank and gini impurity can just be displayed visually, no need
-    # for testing
 
 
 def score_modeling():

@@ -269,7 +269,7 @@ rule classify_k2:
         """
 
 
-rule sort_k2_hits:
+rule merge_k2_hits:
     input:
         expand(
             "{o}/taxonomy_k2/{{model}}/.{{prompt}}/{db}/k2_classification.tsv",
@@ -279,14 +279,14 @@ rule sort_k2_hits:
     params:
         digraph=ENV.taxonomy_pkl,
     output:
-        f"{OUTDIR}/taxonomy_k2/{{model}}/{{prompt}}.csv",
+        f"{OUTDIR}/taxonomy_k2/{{model}}/{{prompt}}-all.csv",
     script:
         "main.py"
 
 
 rule get_best_k2_hits:
     input:
-        f"{OUTDIR}/taxonomy_k2/{{model}}/{{prompt}}.csv",
+        f"{OUTDIR}/taxonomy_k2/{{model}}/{{prompt}}-all.csv",
     params:
         digraph=ENV.taxonomy_pkl,
         scored_ranks=ENV.scored_ranks,
@@ -361,7 +361,7 @@ rule place_on_reference_tree:
         taxonkit_db=ENV.taxonkit_db,
         threads=ENV.get_threads("place_on_reference_tree"),
     output:
-        d=temp(directory(f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}")),
+        d=temp(directory(f"{OUTDIR}/evo_dist/{{model}}/.{{prompt}}")),
         profile=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-profile.tsv",
         per_query=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-per_query.tsv",
         tree=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-labelled_tree.newick",
