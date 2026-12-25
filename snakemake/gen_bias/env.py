@@ -154,14 +154,19 @@ SCHEMA: pa.DataFrameSchema = pa.DataFrameSchema(
         "collapse_by_support": pa.Column(
             int, nullable=True, coerce=True, checks=pa.Check.greater_than_or_equal_to(0)
         ),
-        # "tree_file": pa.Column(
-        #     str,
-        #     checks=pa.Check(lambda x: Path(x).exists(), element_wise=True),
-        # ),
-        # "tree_labels": pa.Column(
-        #     str,
-        #     checks=pa.Check(lambda x: Path(x).exists(), element_wise=True),
-        # ),
+        "tree_file": pa.Column(
+            str,
+            checks=pa.Check(lambda x: Path(x).exists(), element_wise=True),
+        ),
+        "tree_msa_file": pa.Column(
+            str,
+            checks=pa.Check(lambda x: Path(x).exists(), element_wise=True),
+        ),
+        "tree_labels": pa.Column(
+            str,
+            nullable=True,
+            checks=pa.Check(lambda x: Path(x).exists(), element_wise=True),
+        ),
     },
     checks=pa.Check(cols_not_all_null, a="file", b="seq"),
     strict="filter",

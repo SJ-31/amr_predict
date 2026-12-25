@@ -356,7 +356,7 @@ rule place_on_reference_tree:
     params:
         tree=lambda wc: P2D[wc["prompt"]]["tree_file"],
         tree_model=lambda wc: P2D[wc["prompt"]]["tree_model"],
-        msa=lambda wc: P2D[wc["prompt"]]["msa"],
+        msa=lambda wc: P2D[wc["prompt"]]["tree_msa_file"],
         tax_labels=lambda wc: P2D[wc["prompt"]]["tree_labels"] or "",
         taxonkit_db=ENV.taxonkit_db,
         threads=ENV.get_threads("place_on_reference_tree"),
