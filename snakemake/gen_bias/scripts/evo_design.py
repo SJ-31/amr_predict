@@ -111,12 +111,37 @@ def create_batches(num: int, batch_size: int) -> list[int]:
     return [batch_size] * n_batches
 
 
-def clean_seq(seq: str) -> str:
-    while "|" in seq and (seq.count("|") % 2 == 0):
-        seq = re.sub("\\|(.*?)\\|", "", seq)
-    if seq.startswith("|") or ";" in seq:
-        seq = re.findall("^.*\\|(.*)$", seq)[0]
-    return seq
+def clean_seq(seq: str, valid_chars: str = "ATCGRYSWKM") -> str:
+    old_seq = seq
+    valid_set = set(valid_chars)
+    if "|" in seq:
+        print(f"INFO: trying to clean problematic seq {old_seq}")
+        splits = seq.split("|")
+        seq = "".join([s for s in splits if len(set(s) - valid_set) == 0])
+    if ";" in seq:
+        raise ValueError(
+            f"failed to clean problematic seq.\nOriginal: {old_seq}\nResult: {seq}"
+        )
+    return seq.strip().replace(" ", "")
+
+
+def test_clean_seq():
+    correct = "TACGACGA"
+
+    t1 = "TACGACGA|fsfd;"
+    assert clean_seq(t1) == correct
+    t1 = "|fdfsf;|fdffs|TACGACGA|fsfd;"
+    assert clean_seq(t1) == correct
+    t1 = "TACGACGA|fsfd;"
+    assert clean_seq(t1) == correct
+    t1 = "fsffff;|TACGACGA"
+    assert clean_seq(t1) == correct
+
+    correct = "TACGACGATACGACGA"
+    t1 = "TACGACGA|fdfsf;|fdffs|TACGACGA|fsfd;"
+    assert clean_seq(t1) == correct
+    t1 = "|fdfsf;|TACGACGA|fdffs|TACGACGA|fsfd;"
+    assert clean_seq(t1) == correct
 
 
 def main(args: dict):
