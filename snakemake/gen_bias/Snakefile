@@ -395,6 +395,7 @@ rule place_on_reference_tree:
                 --jplace-path {output.epa} \
                 --taxon-file {output.labels} \
                 --per-query-results \
+                --best-hit \
                 --out-dir {output.d}
         gappa examine edpl --jplace-path {output.epa} \
                 --out-dir {output.d}
