@@ -516,14 +516,31 @@ def get_best_k2_hits():
             tmp["taxid_specificity"] = 0
 
     df = best_hits.join(pl.DataFrame(tmp), on=["id", "taxid"], how="left")
-    containing_rank, common_id, gini = get_common_taxid(
-        best_hits["lca"].to_list(), G, ranks=scored_ranks
-    )
+    taxids = best_hits.filter(
+        ~pl.col("unclassified")
+        & ~pl.col("id").str.ends_with("FULL")
+        & ~pl.col("id").str.ends_with("TRIMMED")
+    )["taxid"].to_list()
+    if not taxids:
+        summary_stats = {
+            "common_rank": "ALL_UNCLASSIFIED",
+            "common_taxid": "ALL_UNCLASSIFIED",
+            "gini": "NA",
+        }
+    else:
+        containing_rank, common_id, gini = get_common_taxid(
+            taxids,
+            G,
+            ranks=scored_ranks,
+        )
+        summary_stats = {
+            "common_rank": containing_rank,
+            "common_taxid": common_id,
+            "gini": gini,
+        }
     df.write_csv(OUTPUT["best_hits"])
     with open(OUTPUT["summary_stats"], "w") as f:
-        json.dump(
-            {"common_rank": containing_rank, "common_taxid": common_id, "gini": gini}, f
-        )
+        json.dump(summary_stats, f)
 
 
 def score_modeling():
