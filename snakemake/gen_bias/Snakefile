@@ -361,14 +361,14 @@ rule place_on_reference_tree:
         taxonkit_db=ENV.taxonkit_db,
         threads=ENV.get_threads("place_on_reference_tree"),
     output:
-        d=directory(f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}"),
-        profile=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/profile.tsv",
-        per_query=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/per_query.tsv",
-        epa=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/epa_result.jplace",
-        tree=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/labelled_tree.newick",
-        grafted=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/epa_result.newick",
-        hist=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/edpl_histogram.csv",
-        edpl=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}/edpl_list.csv",
+        d=temp(directory(f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}")),
+        profile=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-profile.tsv",
+        per_query=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-per_query.tsv",
+        tree=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-labelled_tree.newick",
+        grafted=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-epa_result.newick",
+        hist=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-edpl_histogram.csv",
+        edpl=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-edpl_list.csv",
+        epa=f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-epa_result.jplace",
         query=temp(f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-query.fasta"),
         labels=temp(f"{OUTDIR}/evo_dist/{{model}}/{{prompt}}-labels.tsv"),
     shell:
@@ -386,6 +386,8 @@ rule place_on_reference_tree:
         epa-ng -s {params.msa} -t {params.tree} --threads {params.threads} \
             -q {output.query} -m {params.tree_model} -w {output.d}
 
+        mv {output.d}/epa_result.jplace {output.epa} 
+
         if [[ -z {params.tax_labels} ]]; then
              gotree labels -i {params.tree} --threads {params.threads} | taxonkit lineage --threads {params.threads} > {output.labels}
         else
@@ -395,12 +397,12 @@ rule place_on_reference_tree:
                 --jplace-path {output.epa} \
                 --taxon-file {output.labels} \
                 --per-query-results \
-                --best-hit \
-                --out-dir {output.d}
+                --file-prefix {wildcards.prompt}- \
+                --best-hit
         gappa examine edpl --jplace-path {output.epa} \
-                --out-dir {output.d}
+                --file-prefix {wildcards.prompt}-
         gappa examine graft --jplace-path {output.epa} \
-                --out-dir {output.d}
+                --file-prefix {wildcards.prompt}-
         """
 
 

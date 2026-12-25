@@ -401,6 +401,10 @@ class SnakeEnv:
             ("aa_composition", (("self", "to_prompt"), "parquet")),
             ("aa_composition", "csv"),
             ("protein_descriptors", (("means", "raw"), "csv")),
+            ("evo_dist", (("labelled_tree", "epa_result"), "newick")),
+            ("evo_dist", (("edpl_list", "edpl_histogram"), "csv")),
+            ("evo_dist", (("profile", "per_query"), "tsv")),
+            ("evo_dist", (("epa_result",), "jplace")),
         ]:
             kws = {"m": self.models.keys(), "p": self.prompts}
             if isinstance(ext, str):
