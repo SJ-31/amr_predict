@@ -32,9 +32,12 @@ read_pca_result <- function(filename) {
   result
 }
 
-# Plots to create
+# TODO: Plots to create
 # - Distribution plots for CV and spatial correlation
 # highlighting the natural vs. generated sequences
+# - Visualization of the impurity and common rank of a prompt group
+# - Global visualization of the D statistic for all trees and jaccard
+# similarity
 
 #' Plot generated sequences placed on reference tree
 #'
@@ -50,6 +53,10 @@ plot_placement <- function(tree, gen_prefix, prompt_name, d, jaccard) {
       size = ifelse(str_starts(tree$tip.label, gen_prefix), 1, NA)
     ) +
     geom_tippoint(aes(fill = generated, color = generated, size = size)) +
-    ggtitle(prompt_name, subtitle = glue("D = {d}\nAverage Jaccard Distance = {jaccard}")) +
+    ggtitle(
+      prompt_name,
+      subtitle = glue("D = {d}\nAverage Jaccard Distance = {jaccard}")
+    ) +
     guides(fill = "none", color = "none", size = "none")
 }
+# TODO: [2026-12-25 Fri] use this in a rule
