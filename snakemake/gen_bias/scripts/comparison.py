@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from functools import reduce
 from importlib import util
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import h5py
 import numpy as np
@@ -152,9 +152,9 @@ def compare_descriptors(
     for df, n in zip(dfs, names):
         descriptors |= set(df.columns) - {"id"}
         orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
-        assert orig.height == 1, (
-            "There should only be one measure for the original prompt."
-        )
+        assert (
+            orig.height == 1
+        ), "There should only be one measure for the original prompt."
         vals = orig.drop("id").row(0, named=True)
         oris[n] = vals
         df = df.with_columns(pl.lit(n).alias("name"))
@@ -208,8 +208,13 @@ def compare_seq_similarity(
     sim_self: dict[str, pl.DataFrame],
     comp_dist_to_prompt: dict[str, pl.DataFrame],
     sim_to_prompt: dict[str, pl.DataFrame],
+    threshold: float,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     # Which generation group is the most novel (greatest deviation from prompt)?
+    dm_kws = {
+        "multiple_testing": True,
+        "multiple_testing_kws": {"alpha": threshold},
+    }
     wins_deviation, _ = dominance_matrix(
         [
             df["n_matches"] / df.select("length1", "length2").min_horizontal()
@@ -218,6 +223,7 @@ def compare_seq_similarity(
         names=list(sim_to_prompt.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
         with_summary_stats=True,
+        **dm_kws,
     )
 
     # Which generation group has sequences that are the most similar to each other?
@@ -229,6 +235,7 @@ def compare_seq_similarity(
         names=list(sim_self.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
         with_summary_stats=True,
+        **dm_kws,
     )
 
     joined = {
@@ -276,13 +283,19 @@ def compare_motifs(
     motif_dist_to_prompt: dict[str, pl.DataFrame],
     cv: dict[str, pl.DataFrame],
     spatial_corr: dict[str, pl.DataFrame],
+    threshold: float,
 ):
     # Which group has the greatest deviation in motif composition,
     # measured with Bray-Curtis similarity?
+    dm_kws = {
+        "multiple_testing": True,
+        "multiple_testing_kws": {"alpha": threshold},
+    }
     wins_deviation, _ = dominance_matrix(
         [df["value"] for df in motif_dist_to_prompt.values()],
         names=list(motif_dist_to_prompt.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
+        **dm_kws,
     )
     # Which group tends to produce sequences that are more similar to each other by
     # composition?
@@ -290,6 +303,7 @@ def compare_motifs(
         [df["value"] for df in motif_dist_self.values()],
         names=list(motif_dist_self.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+        **dm_kws,
     )
     cv_all = pl.concat(cv.values()).rename(
         {"significant": "cv_significant", "N": "n_motifs"}
@@ -325,12 +339,51 @@ def compare_motifs(
     )
 
 
-def compare_evo_dist():
-    # TODO: [2026-12-22 Tue] you want to compare...
-    # 1. the placement metrics produced by Gappa (see edpl, dist, hist, and per_query)
-    # produced by the snakemake rule
-    # 2. d statistic for the prompt set
-    # 3. Nearest neighbors and closest distance
+def compare_evo_dist(
+    nearest: dict[str, pl.DataFrame],
+    edpl: dict[str, pl.DataFrame],
+    assignment: dict[str, pl.DataFrame],
+    k2_scores: dict[str, pl.DataFrame],
+    threshold: float,
+):
+    k2_scores = {
+        k: v.with_columns(
+            score_novel=pl.col("score_pred") - pl.col("score_true_matching_pred_rank")
+        )
+        for k, v in k2_scores.items()
+    }
+    spec: list[tuple[Literal["less", "greater"], str, dict[str, pl.DataFrame]]] = [
+        # Which group produces the most novel sequences by placement?
+        # i.e. the sequences that are most distinct from known biological seqs
+        ("less", "dist_nearest", nearest),
+        # Which group produces the most distinct sequences from the true taxon by placement?
+        ("less", "dist_prompt", nearest),
+        # Which of the prompt groups has the most "certain" placements?
+        ("greater", "EDPL", edpl),
+        # Which group produces the most specific taxonomic assignments with k2?
+        # The group that is the least is the most uncertain
+        ("less", "score_pred", k2_scores),
+        # Which group produces sequences that are most similar to the true taxon with k2?
+        ("less", "score_true", k2_scores),
+        # Which group produces sequences that are most novel with k2?
+        ("less", "score_novel", k2_scores),
+        # Which group produces the most specific taxonomic assignments with placement?
+        ("less", "LWR", assignment),
+    ]
+    # TODO: [2026-12-25 Fri] see if you can organize the others this way
+    # and also merge the dfs into one
+    all_wins = {}
+    for alt, col, df_dict in spec:
+        wins, _ = dominance_matrix(
+            [df[col] for df in df_dict.values()],
+            names=list(df_dict.keys()),
+            fn=lambda x, y: stats.ks_2samp(x, y, alternative=alt).pvalue,
+            with_summary_stats=True,
+            multiple_testing=True,
+            multiple_testing_kws={"threshold": threshold},
+        )
+        all_wins[wins] = wins
+
     raise NotImplementedError()
 
 
@@ -338,22 +391,21 @@ def as_frame(
     d: dict[str, Path], group_col: str = "group", **kws
 ) -> dict[str, pl.DataFrame]:
     check_p = next(iter(d.values()))
-    if check_p.suffix == ".csv":
-        return {
-            k: pl.read_csv(v, **kws).with_columns(pl.lit(k).alias(group_col))
-            for k, v in d.items()
-        }
-    elif check_p.suffix == ".parquet":
-        return {
-            k: pl.read_parquet(v, **kws).with_columns(pl.lit(k).alias(group_col))
-            for k, v in d.items()
-        }
-    elif check_p.suffix == ".tsv":
-        return {
-            k: pl.read_csv(v, **kws).with_columns(pl.lit(k).alias(group_col))
-            for k, v in d.items()
-        }
-    raise ValueError("Extension not recognized!")
+    result = {}
+    for k, v in d.items():
+        if check_p.suffix == ".json":
+            fn: Callable[[Any], pl.DataFrame] = pl.read_json
+        elif check_p.suffix == ".csv":
+            fn = pl.read_csv
+        elif check_p.suffix == ".parquet":
+            fn = pl.read_parquet
+        elif check_p.suffix == ".tsv":
+            fn = pl.read_csv
+            kws["separator"] = "\t"
+        else:
+            raise ValueError("Extension not recognized!")
+        result[k] = fn(v, **kws).with_columns(pl.lit(k).alias(group_col))
+    return result
 
 
 def main():
@@ -384,6 +436,7 @@ def main():
         }
 
     outdir = PARAMS["outdir"]
+    p_threshold = float(PARAMS["threshold"])
     relations = env.model_relations(PARAMS["model_dict"])
     kws = kws | {
         "relations": relations,
@@ -398,7 +451,7 @@ def main():
     descriptor_deviation, descriptor_wins = compare_descriptors(
         [pl.read_csv(v) for v in descriptors.values()],
         list(descriptors.keys()),
-        threshold=float(PARAMS["threshold"]),
+        threshold=p_threshold,
     )
 
     composition_self = env.create_comparison_groups(
@@ -418,6 +471,7 @@ def main():
         as_frame(sim_self),
         as_frame(composition_prompt),
         as_frame(sim_prompt),
+        threshold=p_threshold,
     )
 
     motif_dist_self = env.create_comparison_groups(
@@ -441,21 +495,9 @@ def main():
             motif_dist_to_prompt=as_frame(motif_dist_prompt),
             cv=as_frame(cv),
             spatial_corr=as_frame(spatial_corr),
+            threshold=p_threshold,
         )
     )
-
-    # TODO: [2026-12-13 Sun] just need one more comparison for the
-    # distribution of evolutionary distances
-    #
-    # [2026-12-14 Mon] For kraken2 best_hits data, want to answer the following questions
-    # 1. Which group produces the most specific taxonomic assignments?
-    #   Use the `score_pred` column
-    #   The group that is the least, then, is the most uncertain
-    # 2. Which group produces sequences that are most similar to the true taxon?
-    #   Use `score_true`
-    # 3. Which group produces sequences that are most novel?
-    #   Use `score_pred` - `score_true_matching_pred_rank`
-    # 4. Which group
 
     all_wins = pl.concat(
         [
