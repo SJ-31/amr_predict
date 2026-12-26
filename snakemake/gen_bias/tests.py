@@ -86,6 +86,7 @@ def test_compare_descriptors(hyperparam_compare):
 
 
 def test_compare_motifs(hyperparam_compare):
+    # [2026-12-26 Sat] TODO: check this
     motif_dist_self = hyperparam_compare(
         target_output="motifs_distances", suffix="-self", ext="parquet"
     )
@@ -115,10 +116,10 @@ def test_compare_motifs(hyperparam_compare):
 
 def test_compare_seq_similarity(hyperparam_compare):
     composition_self = hyperparam_compare(
-        target_output="nuc_composition", suffix="-self"
+        target_output="nuc_composition", suffix="-self", ext="parquet"
     )
     composition_prompt = hyperparam_compare(
-        target_output="nuc_composition", suffix="-to_prompt"
+        target_output="nuc_composition", suffix="-to_prompt", ext="parquet"
     )
     sim_self = hyperparam_compare(target_output="nuc_similarity", suffix="-self")
     sim_prompt = hyperparam_compare(target_output="nuc_similarity", suffix="-to_prompt")
@@ -131,3 +132,6 @@ def test_compare_seq_similarity(hyperparam_compare):
     )
     print(nuc_sequence_deviation_wins)
     print(nuc_sequence_corr)
+
+
+# TODO: make one  for compare_evo_dist

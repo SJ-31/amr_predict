@@ -193,6 +193,7 @@ def k2_composition_score(
         Include only low-level taxa (e.g. 'species', 'genus')
         for a more stringent version of the score
     """
+    lca = lca.strip()
     try:
         kmer_total = sum(map(lambda x: int(x.split(":")[1]), lca.split(" ")))
     except IndexError as e:

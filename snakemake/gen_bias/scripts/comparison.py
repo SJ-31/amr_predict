@@ -259,25 +259,29 @@ def compare_seq_similarity(
     joined = {
         k: pl.concat(
             [
-                sim_self[k].join(comp_dist_self[k], on=["query", "id"], suffix="_comp"),
-                sim_to_prompt[k].join(
-                    comp_dist_to_prompt[k], on=["query", "id"], suffix="_comp"
-                ),
-            ]
+                sim_self[k]
+                .join(comp_dist_self[k], on=["query", "id"], suffix="_comp")
+                .drop("name_comp"),
+                sim_to_prompt[k]
+                .join(comp_dist_to_prompt[k], on=["query", "id"], suffix="_comp")
+                .drop("name_comp"),
+            ],
+            how="diagonal_relaxed",
         )
         for k in sim_self.keys()
     }
     wins = pl.concat(
         [
             wins_deviation.with_columns(
-                pl.lit("nucleotide_sequence_deviation").alias("group")
+                pl.lit("nucleotide_sequence_deviation").alias("variable")
             ),
             wins_consistency.with_columns(
-                pl.lit("nucleotide_sequence_consistency").alias("group")
+                pl.lit("nucleotide_sequence_consistency").alias("variable")
             ),
         ]
     )
 
+    # Correlation between sequence composition and sequence similarity
     # Expect this to be negatively correlated: as distance in base composition decreases,
     # sequence similarity should increase
     tmp_corr = {"name": [], "spearman": [], "spearman_p": []}
@@ -290,7 +294,8 @@ def compare_seq_similarity(
         tmp_corr["name"].append(k)
         tmp_corr["spearman"].append(spearman.statistic)
         tmp_corr["spearman_p"].append(spearman.pvalue)
-    tmp_corr["spearman_p_adj"] = multipletests(tmp_corr["spearman_p"])
+    mtests = multipletests(tmp_corr["spearman_p"])
+    tmp_corr["spearman_p_adj"] = mtests[1]
     corr = pl.DataFrame(tmp_corr)
 
     return wins, corr
