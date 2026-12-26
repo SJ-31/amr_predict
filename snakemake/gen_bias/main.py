@@ -148,7 +148,6 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
             .agg(pl.col("count").sum())
         )
     except pl.exceptions.ShapeError as e:
-        print("DEBUG: Problematic LCA")
         print(f"lca {lca}")
         raise e
     agg: dict = (
@@ -194,7 +193,12 @@ def k2_composition_score(
         Include only low-level taxa (e.g. 'species', 'genus')
         for a more stringent version of the score
     """
-    kmer_total = sum(map(lambda x: int(x.split(":")[1]), lca.split(" ")))
+    try:
+        kmer_total = sum(map(lambda x: int(x.split(":")[1]), lca.split(" ")))
+    except IndexError as e:
+        # DEBUG: [2026-12-26 Sat] figure out what sort of lca string this is
+        print(f"WARNING: lca could not be split.\nProblematic string: {lca}")
+        raise e
 
     if not true_lineage:
         try:
@@ -490,8 +494,12 @@ def get_best_k2_hits():
         tmp["id"].append(row["id"])
         tmp["taxid"].append(pred)
         tmp["score_true"].append(score_true)
-        if pred in G:
-            pred_rank = G.nodes[pred]["rank"]
+        pred_rank = G.nodes.get(pred, {}).get("rank")
+        if not pred_rank and pred in G:
+            print(f"WARNING: rank of taxon {G.nodes[pred]} not found")
+            # DEBUG: [2026-12-26 Sat] check what sort of taxon is this before dismissing it
+            raise ValueError
+        if pred in G and pred_rank:
             true_matching = true_lineage.get(pred_rank)
             score_pred = k2_composition_score(row["lca"], pred, G, scored_ranks)
             if not true_matching:
@@ -515,7 +523,7 @@ def get_best_k2_hits():
             tmp["pred_rank"].append(None)
             tmp["taxid_specificity"] = 0
 
-    df = best_hits.join(pl.DataFrame(tmp), on=["id", "taxid"], how="left")
+    df = best_hits.join(pl.DataFrame(tmp, strict=False), on=["id", "taxid"], how="left")
     taxids = best_hits.filter(
         ~pl.col("unclassified")
         & ~pl.col("id").str.ends_with("FULL")
