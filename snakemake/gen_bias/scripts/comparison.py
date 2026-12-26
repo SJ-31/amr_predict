@@ -298,6 +298,9 @@ def compare_seq_similarity(
     tmp_corr["spearman_p_adj"] = mtests[1]
     corr = pl.DataFrame(tmp_corr)
 
+    # TODO: [2026-12-26 Sat] return the distributions in long form
+    # too, just like compare_descriptors
+
     return wins, corr
 
 
@@ -334,30 +337,33 @@ def compare_motifs(
 
     ncc_wider = (
         pl.concat(spatial_corr.values())
-        .pivot(index=["sequence_name", "group"], values="ncc", on="index")
+        .pivot(index=["sequence_name", "name"], values="ncc", on="index")
         .unique("sequence_name")
         .drop("0")
         .join(
-            cv_all.select(["sequence_name", "group", "cv_significant", "n_motifs"]),
+            cv_all.select(["sequence_name", "name", "cv_significant", "n_motifs"]),
             how="left",
-            on=["sequence_name", "group"],
+            on=["sequence_name", "name"],
         )
     )
     pca = PCA()
-    res = PCAResult.new(pca, ncc_wider, "sequence_name", "group")
-    wins_consistency = wins_consistency.with_columns(
-        pl.lit("motif_composition_similarity").alias("group")
-    )
-    wins_deviation = wins_deviation.with_columns(
-        pl.lit("motif_composition_deviation").alias("group")
+    res = PCAResult.new(pca, ncc_wider, "sequence_name", "name")
+    wins = pl.concat(
+        [
+            wins_consistency.with_columns(
+                pl.lit("motif_composition_similarity").alias("variable")
+            ),
+            wins_deviation.with_columns(
+                pl.lit("motif_composition_deviation").alias("variable")
+            ),
+        ]
     )
     return (
-        wins_deviation,
-        wins_consistency,
+        wins,
         res,
         ncc_wider.join(
             cv_all.drop("sigma", "mu", "left_ci", "right_ci"),
-            on=["sequence_name", "group"],
+            on=["sequence_name", "name"],
         ),
     )
 
@@ -376,7 +382,7 @@ def compare_evo_dist(
         for k, v in k2_scores.items()
     }
     spec: list[tuple[Literal["less", "greater"], str, dict[str, pl.DataFrame]]] = [
-        # Which group produces the most novel sequences by placement?
+        # Which name produces the most novel sequences by placement?
         # i.e. the sequences that are most distinct from known biological seqs
         ("less", "dist_nearest", nearest),
         # Which group produces the most distinct sequences from the true taxon by placement?
@@ -395,7 +401,7 @@ def compare_evo_dist(
     ]
     # TODO: [2026-12-25 Fri] see if you can organize the others this way
     # and also merge the dfs into one
-    all_wins = {}
+    all_wins = []
     for alt, col, df_dict in spec:
         wins, _ = dominance_matrix(
             [df[col].to_numpy() for df in df_dict.values()],
@@ -405,13 +411,14 @@ def compare_evo_dist(
             multiple_testing=True,
             multiple_testing_kws={"threshold": threshold},
         )
-        all_wins[wins] = wins
-
-    raise NotImplementedError()
+        all_wins.append(wins.with_columns(pl.lit(col).alias("variable")))
+    long = pl.concat(all_wins)
+    # TODO: return the pivoted distributions too
+    return long
 
 
 def as_frame(
-    d: dict[str, Path], group_col: str = "group", **kws
+    d: dict[str, Path], group_col: str = "name", **kws
 ) -> dict[str, pl.DataFrame]:
     check_p = next(iter(d.values()))
     result = {}
@@ -477,10 +484,10 @@ def main():
     )
 
     composition_self = env.create_comparison_groups(
-        target_output="nuc_composition", suffix="-self", **kws
+        target_output="nuc_composition", suffix="-self", ext="parquet", **kws
     )
     composition_prompt = env.create_comparison_groups(
-        target_output="nuc_composition", suffix="-to_prompt", **kws
+        target_output="nuc_composition", suffix="-to_prompt", ext="parquet", **kws
     )
     sim_self = env.create_comparison_groups(
         target_output="nuc_similarity", suffix="-self", **kws
@@ -511,14 +518,12 @@ def main():
     motif_dist_prompt = env.create_comparison_groups(
         target_output="motifs_distances", suffix="-to_prompt", ext="parquet", **kws
     )
-    motif_sim_wins, motif_deviation_wins, ncc_pca, spatial_metrics_joined = (
-        compare_motifs(
-            motif_dist_self=as_frame(motif_dist_self),
-            motif_dist_to_prompt=as_frame(motif_dist_prompt),
-            cv=as_frame(cv),
-            spatial_corr=as_frame(spatial_corr),
-            threshold=p_threshold,
-        )
+    motif_wins, ncc_pca, spatial_metrics_joined = compare_motifs(
+        motif_dist_self=as_frame(motif_dist_self),
+        motif_dist_to_prompt=as_frame(motif_dist_prompt),
+        cv=as_frame(cv),
+        spatial_corr=as_frame(spatial_corr),
+        threshold=p_threshold,
     )
 
     all_wins = pl.concat(
@@ -632,6 +637,8 @@ def global_pca():
     pca = PCA()
 
     # TODO: [2026-12-13 Sun] also include the evolutionary distance when that's done
+    # TODO: [2026-12-26 Sat] you can concat the wins into one big df
+    # for plotting purposes
 
     together = pl.concat(
         [
