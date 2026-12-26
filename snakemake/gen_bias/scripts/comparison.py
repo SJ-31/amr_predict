@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-
 from __future__ import annotations
+
+try:
+    from icecream import ic
+
+    ic.configureOutput("dbg: ", includeContext=True)
+except ImportError:  # Graceful fallback if IceCream isn't installed.
+    print("WARNING: icecream imported, but not installed")
+    ic = lambda *a: None if not a else (a[0] if len(a) == 1 else a)  # noqa
 
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -41,6 +48,14 @@ except ImportError:
 [2026-12-11 Fri] Notes 
 - `deviation` is shorthand for the difference between measures on the
 generated sequences and that of the original prompt sequence
+
+- Naming conventions
+    - `variable` refers to the metrics of interest e.g. protein descriptors,
+        motif scores, distances to neighbors etc.
+    - `name` refers the name of a prompt generation group being compared
+      e.g. different hyperparam values, model names if models are compared etc.
+    TODO: [2026-12-26 Sat] make all of this consistent with everything
+    below
 """
 
 
@@ -147,14 +162,13 @@ def compare_descriptors(dfs: dict[str, pl.DataFrame], threshold: float = 0.05):
     oris: dict[str, dict] = {}
     descriptors = set()
     for n, df in dfs.items():
-        descriptors |= set(df.columns) - {"id", "group"}
+        descriptors |= set(df.columns) - {"id", "name"}
         orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
         assert (
             orig.height == 1
         ), "There should only be one measure for the original prompt."
-        vals = orig.drop("id", "group").row(0, named=True)
+        vals = orig.drop("id", "name").row(0, named=True)
         oris[n] = vals
-        df = df.with_columns(pl.lit(n).alias("name"))
         gen = df.filter(~pl.col("id").str.ends_with("TRIMMED"))
         tmp_gens[n] = gen
         tmp_deviation[n] = df.drop("id").with_columns(
@@ -172,18 +186,21 @@ def compare_descriptors(dfs: dict[str, pl.DataFrame], threshold: float = 0.05):
                 multiple_testing=True,
                 multiple_testing_kws={"alpha": threshold},
                 with_summary_stats=True,
-            )[0].with_columns(pl.lit(f"descriptor_deviation_{d}").alias("group"))
+            )[0].with_columns(
+                pl.lit(f"descriptor_deviation_{d}").alias("variable"),
+                pl.lit(d).alias("variable_join"),
+            )
             for d in descriptors
         ]
     )
 
-    test_pr_tmp = {"name": [], "p": [], "descriptor": []}
-    for n, df in tmp_deviation.items():
+    test_pr_tmp = {"name": [], "p": [], "variable": []}
+    for n, df in tmp_gens.items():
         for desc in descriptors:
-            est = stats.estimated_cdf(tmp_deviation[n][desc], oris[n][desc])
+            est = stats.estimated_cdf(df[desc], oris[n][desc])
             test_pr_tmp["name"].append(n)
             test_pr_tmp["p"].append(est)
-            test_pr_tmp["descriptor"].append(desc)
+            test_pr_tmp["variable"].append(desc)
 
     deviation_long = (
         pl.concat(tmp_deviation.values())
@@ -191,13 +208,13 @@ def compare_descriptors(dfs: dict[str, pl.DataFrame], threshold: float = 0.05):
         .cast({"value": pl.Float64, "name": str})
     )
     joined = deviation_long.join(
-        all_wins.rename({"group": "variable"}),
+        all_wins.drop("variable").rename({"variable_join": "variable"}),
         on=["name", "variable"],
     ).join(
-        pl.DataFrame(test_pr_tmp).rename({"descriptor": "variable"}),
+        pl.DataFrame(test_pr_tmp),
         on=["name", "variable"],
     )
-    return joined, all_wins
+    return joined, all_wins.drop("variable_join")
 
 
 def compare_seq_similarity(
