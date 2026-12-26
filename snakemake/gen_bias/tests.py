@@ -9,15 +9,23 @@ import os
 import pickle
 from pathlib import Path
 
+import pytest
+import yte
 from pyhere import here
 
+import scripts.comparison as scomp
+from env import TARGETS, create_comparison_groups, model_relations
 from main import get_common_taxid, k2_composition_score
 
 REMOTE: Path = here("data", "remote")
 OUTDIR: Path = REMOTE / "2026-09-16_gen_bias"
 
-with open(Path(os.environ["XDG_CACHE_HOME"]) / "tax_digraph.pkl", "rb") as f:
-    G = pickle.load(f)
+if "XDG_CACHE_HOME" not in os.environ:
+    with open(here(REMOTE, "tax_digraph.pkl"), "rb") as f:
+        G = pickle.load(f)
+else:
+    with open(Path(os.environ["XDG_CACHE_HOME"]) / "tax_digraph.pkl", "rb") as f:
+        G = pickle.load(f)
 
 
 def test_comp_score():
@@ -35,3 +43,91 @@ def test_common_taxid():
     assert (r, i) == ("genus", 953)
     r2, i2, _ = get_common_taxid([942, 9940], G, ("species", "genus", "family"))
     assert (r2, i2) == ("", 0)
+
+
+@pytest.fixture
+def mrelations():
+    with open(here("snakemake", "gen_bias", "all_models.yaml")) as f:
+        models = yte.process_yaml(f)["models"]
+        mr = model_relations(models)
+    return mr
+
+
+@pytest.fixture
+def hyperparam_compare(mrelations):
+    def fn(
+        target_output: TARGETS = "nuc_similarity",
+        prompt="e_coli_16s_no_v",
+        model="evo-1-131k-base",
+        prefix="",
+        ext="csv",
+        suffix="",
+    ):
+        return create_comparison_groups(
+            mrelations,
+            how="between_param_values",
+            outdir=OUTDIR,
+            target_output=target_output,
+            prompt=prompt,
+            model=model,
+            param="temperature",
+            prefix=prefix,
+            suffix=suffix,
+            ext=ext,
+            check_exists=False,
+        )
+
+    return fn
+
+
+def test_compare_descriptors(hyperparam_compare):
+    hp = hyperparam_compare("protein_descriptors", suffix="-raw")
+    print(scomp.compare_descriptors(scomp.as_frame(hp)))
+
+
+def test_compare_motifs(hyperparam_compare):
+    motif_dist_self = hyperparam_compare(
+        target_output="motifs_distances", suffix="-self", ext="parquet"
+    )
+    cv = hyperparam_compare(target_output="motifs_spatial_distribution", suffix="-cv")
+    spatial_corr = hyperparam_compare(
+        target_output="motifs_spatial_distribution",
+        suffix="-spatial_correlation",
+        ext="parquet",
+    )
+    motif_dist_prompt = hyperparam_compare(
+        target_output="motifs_distances", suffix="-to_prompt", ext="parquet"
+    )
+    motif_sim_wins, motif_deviation_wins, ncc_pca, spatial_metrics_joined = (
+        scomp.compare_motifs(
+            motif_dist_self=scomp.as_frame(motif_dist_self),
+            motif_dist_to_prompt=scomp.as_frame(motif_dist_prompt),
+            cv=scomp.as_frame(cv),
+            spatial_corr=scomp.as_frame(spatial_corr),
+            threshold=0.05,
+        )
+    )
+    print(motif_sim_wins)
+    print(motif_deviation_wins)
+    print(ncc_pca)
+    print(spatial_metrics_joined)
+
+
+def test_compare_seq_similarity(hyperparam_compare):
+    composition_self = hyperparam_compare(
+        target_output="nuc_composition", suffix="-self"
+    )
+    composition_prompt = hyperparam_compare(
+        target_output="nuc_composition", suffix="-to_prompt"
+    )
+    sim_self = hyperparam_compare(target_output="nuc_similarity", suffix="-self")
+    sim_prompt = hyperparam_compare(target_output="nuc_similarity", suffix="-to_prompt")
+    nuc_sequence_deviation_wins, nuc_sequence_corr = scomp.compare_seq_similarity(
+        scomp.as_frame(composition_self),
+        scomp.as_frame(sim_self),
+        scomp.as_frame(composition_prompt),
+        scomp.as_frame(sim_prompt),
+        threshold=0.05,
+    )
+    print(nuc_sequence_deviation_wins)
+    print(nuc_sequence_corr)
