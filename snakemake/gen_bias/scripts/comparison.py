@@ -169,9 +169,9 @@ def compare_descriptors(
     all_wins = pl.concat(
         [
             dominance_matrix(
-                [df[d] for df in tmp_gens.values()],
-                names=list(tmp_gens.keys()),
-                fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
+                [df[d].to_numpy() for df in tmp_deviation.values()],
+                names=list(tmp_deviation.keys()),
+                fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
                 multiple_testing=True,
                 multiple_testing_kws={"alpha": threshold},
                 with_summary_stats=True,
@@ -217,7 +217,9 @@ def compare_seq_similarity(
     }
     wins_deviation, _ = dominance_matrix(
         [
-            df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            (
+                df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            ).to_numpy()
             for df in sim_to_prompt.values()
         ],
         names=list(sim_to_prompt.keys()),
@@ -229,7 +231,9 @@ def compare_seq_similarity(
     # Which generation group has sequences that are the most similar to each other?
     wins_consistency, _ = dominance_matrix(
         [
-            df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            (
+                df["n_matches"] / df.select("length1", "length2").min_horizontal()
+            ).to_numpy()
             for df in sim_self.values()
         ],
         names=list(sim_self.keys()),
@@ -292,7 +296,7 @@ def compare_motifs(
         "multiple_testing_kws": {"alpha": threshold},
     }
     wins_deviation, _ = dominance_matrix(
-        [df["value"] for df in motif_dist_to_prompt.values()],
+        [df["value"].to_numpy() for df in motif_dist_to_prompt.values()],
         names=list(motif_dist_to_prompt.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="less").pvalue,
         **dm_kws,
@@ -300,7 +304,7 @@ def compare_motifs(
     # Which group tends to produce sequences that are more similar to each other by
     # composition?
     wins_consistency, _ = dominance_matrix(
-        [df["value"] for df in motif_dist_self.values()],
+        [df["value"].to_numpy() for df in motif_dist_self.values()],
         names=list(motif_dist_self.keys()),
         fn=lambda x, y: stats.ks_2samp(x, y, alternative="greater").pvalue,
         **dm_kws,
@@ -375,7 +379,7 @@ def compare_evo_dist(
     all_wins = {}
     for alt, col, df_dict in spec:
         wins, _ = dominance_matrix(
-            [df[col] for df in df_dict.values()],
+            [df[col].to_numpy() for df in df_dict.values()],
             names=list(df_dict.keys()),
             fn=lambda x, y: stats.ks_2samp(x, y, alternative=alt).pvalue,
             with_summary_stats=True,
