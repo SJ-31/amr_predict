@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import h5py
 import numpy as np
 import polars as pl
+import polars.selectors as cs
 import scipy.stats as stats
 from attrs import define
 from scipy.spatial.distance import cdist
@@ -121,9 +122,7 @@ def dominance_matrix(
     return result, mat
 
 
-def compare_descriptors(
-    dfs: list[pl.DataFrame], names: list | None = None, threshold: float = 0.05
-):
+def compare_descriptors(dfs: dict[str, pl.DataFrame], threshold: float = 0.05):
     """Compare protein descriptor values within a results set
 
     Parameters
@@ -146,22 +145,20 @@ def compare_descriptors(
     tmp_gens: dict[str, pl.DataFrame]
     tmp_deviation, tmp_gens = {}, {}
     oris: dict[str, dict] = {}
-    if not names:
-        names = list(range(len(dfs)))
     descriptors = set()
-    for df, n in zip(dfs, names):
-        descriptors |= set(df.columns) - {"id"}
+    for n, df in dfs.items():
+        descriptors |= set(df.columns) - {"id", "group"}
         orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
         assert (
             orig.height == 1
         ), "There should only be one measure for the original prompt."
-        vals = orig.drop("id").row(0, named=True)
+        vals = orig.drop("id", "group").row(0, named=True)
         oris[n] = vals
         df = df.with_columns(pl.lit(n).alias("name"))
         gen = df.filter(~pl.col("id").str.ends_with("TRIMMED"))
         tmp_gens[n] = gen
         tmp_deviation[n] = df.drop("id").with_columns(
-            (pl.col(k) - v).abs() for k, v in vals.items()
+            (pl.col(k) - v).abs().alias(k) for k, v in vals.items()
         )
     # Testing for which value set has the greatest deviation from the prompt sequence,
     # and the probability of observing the prompt sequence in the distribution
@@ -450,11 +447,10 @@ def main():
     }
 
     descriptors = env.create_comparison_groups(
-        target_output="protein_descriptors", **kws
+        target_output="protein_descriptors", suffix="-raw", **kws
     )
     descriptor_deviation, descriptor_wins = compare_descriptors(
-        [pl.read_csv(v) for v in descriptors.values()],
-        list(descriptors.keys()),
+        as_frame(descriptors),
         threshold=p_threshold,
     )
 
