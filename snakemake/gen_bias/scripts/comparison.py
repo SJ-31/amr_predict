@@ -407,7 +407,7 @@ def compare_evo_dist(
         for k, v in k2_scores.items()
     }
     spec: list[tuple[Literal["less", "greater"], str, dict[str, pl.DataFrame]]] = [
-        # Which name produces the most novel sequences by placement?
+        # Which group produces the most novel sequences by placement?
         # i.e. the sequences that are most distinct from known biological seqs
         ("less", "dist_nearest", nearest),
         # Which group produces the most distinct sequences from the true taxon by placement?
@@ -420,6 +420,8 @@ def compare_evo_dist(
         # Which group produces sequences that are most similar to the true taxon with k2?
         ("less", "score_true", k2_scores),
         # Which group produces sequences that are most novel with k2?
+        ("greater", "entropy", k2_scores),
+        # Which group's taxonomic assignments are most certain with k2?
         ("less", "score_novel", k2_scores),
         # Which group produces the most specific taxonomic assignments with placement?
         ("less", "LWR", assignment),

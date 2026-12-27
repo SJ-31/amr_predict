@@ -7,6 +7,8 @@ from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from scipy import stats
+
 try:
     from icecream import ic
 
@@ -91,6 +93,11 @@ def translate(seq: SeqRecord | Seq) -> Peptide:
 def rank2lineage_ids(
     taxid: int, G: nx.DiGraph, ranks=("species", "genus", "family", "order", "class")
 ) -> dict:
+    """
+    Returns
+    -------
+    Dictionary mapping rank names to the taxids for the lineage of `taxid`
+    """
     lin = {
         r: id
         for id in nx.ancestors(G, taxid)
@@ -169,6 +176,29 @@ def parse_k2_lca(lca: str, classified_taxid: int, G: nx.DiGraph) -> dict:
     return result
 
 
+def k2_lca_entropy(lca: str, G: nx.DiGraph) -> float:
+    """
+    Compute the entropy of k2's kmer assignments. The probability of assignment
+    to each taxon is given by the proportion of its kmers in the total (assigned) kmer count
+    """
+    lca = lca.strip()
+    assigned_kmers: dict[int, int] = {}
+    kmer_total = 0
+    for taxon in lca.split(" "):
+        taxid, kmer_count = (int(t) if t.isdigit() else -1 for t in taxon.split(":"))
+        if taxid <= 0 or not (taxid in G and G.nodes[taxid].get("rank")):
+            continue
+        kmer_total += kmer_count
+        if taxid in G and G.nodes[taxid].get("rank"):
+            assigned_kmers[taxid] = assigned_kmers.get(taxid, 0) + kmer_count
+    ic(assigned_kmers)
+    if not assigned_kmers:
+        return np.nan
+    proba = {k: v / kmer_total for k, v in assigned_kmers.items()}
+    ic(proba)
+    return stats.entropy(list(proba.values()))
+
+
 def k2_composition_score(
     lca: str,
     ref_taxid: int,
@@ -197,7 +227,11 @@ def k2_composition_score(
     try:
         kmer_total = sum(
             [
-                int(kmer) if int(taxid) in G and G.nodes[int(taxid)].get("rank") else 0
+                int(kmer)
+                if taxid.isdigit()
+                and int(taxid) in G
+                and G.nodes[int(taxid)].get("rank")
+                else 0
                 for taxid, kmer in map(lambda x: x.split(":"), lca.split(" "))
             ]
         )
@@ -501,9 +535,11 @@ def get_best_k2_hits():
         score_true = k2_composition_score(
             row["lca"], true_taxid, G, scored_ranks, true_lineage=true_lineage
         )
+        entropy = k2_lca_entropy(row["lca"], G)
         tmp["id"].append(row["id"])
         tmp["taxid"].append(pred)
         tmp["score_true"].append(score_true)
+        tmp["entropy"].append(entropy)
         pred_rank = G.nodes.get(pred, {}).get("rank")
         if not pred_rank and pred in G:
             print(

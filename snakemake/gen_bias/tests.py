@@ -15,7 +15,7 @@ from pyhere import here
 
 import scripts.comparison as scomp
 from env import TARGETS, create_comparison_groups, model_relations
-from main import get_common_taxid, k2_composition_score
+from main import get_common_taxid, k2_composition_score, k2_lca_entropy
 
 REMOTE: Path = here("data", "remote")
 OUTDIR: Path = REMOTE / "2026-09-16_gen_bias"
@@ -26,6 +26,19 @@ if "XDG_CACHE_HOME" not in os.environ:
 else:
     with open(Path(os.environ["XDG_CACHE_HOME"]) / "tax_digraph.pkl", "rb") as f:
         G = pickle.load(f)
+
+
+def test_k2_entropy():
+    import numpy as np
+    from scipy import stats
+
+    s2 = k2_lca_entropy("7215:50 7214:50", G)
+    assert s2 == stats.entropy([0.5, 0.5])
+    s1 = k2_lca_entropy("7215:50 7214:50 U:200 0:107", G)
+    assert s1 == stats.entropy([0.5, 0.5])
+    s3 = k2_lca_entropy("7215:50 7214:30 142:14", G)
+    assert s3 == stats.entropy([50 / 94, 30 / 94, 14 / 94])
+    assert np.isnan(k2_lca_entropy("U:100", G))
 
 
 def test_comp_score():
