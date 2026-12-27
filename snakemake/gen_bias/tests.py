@@ -86,30 +86,32 @@ def test_compare_descriptors(hyperparam_compare):
 
 
 def test_compare_motifs(hyperparam_compare):
-    # [2026-12-26 Sat] TODO: check this
     motif_dist_self = hyperparam_compare(
-        target_output="motifs_distances", suffix="-self", ext="parquet"
+        target_output="motifs_distances", suffix="-self", ext="parquet", prompt="gtf2h3"
     )
-    cv = hyperparam_compare(target_output="motifs_spatial_distribution", suffix="-cv")
+    cv = hyperparam_compare(
+        target_output="motifs_spatial_distribution", suffix="-cv", prompt="gtf2h3"
+    )
     spatial_corr = hyperparam_compare(
         target_output="motifs_spatial_distribution",
         suffix="-spatial_correlation",
         ext="parquet",
+        prompt="gtf2h3",
     )
     motif_dist_prompt = hyperparam_compare(
-        target_output="motifs_distances", suffix="-to_prompt", ext="parquet"
+        target_output="motifs_distances",
+        suffix="-to_prompt",
+        ext="parquet",
+        prompt="gtf2h3",
     )
-    motif_sim_wins, motif_deviation_wins, ncc_pca, spatial_metrics_joined = (
-        scomp.compare_motifs(
-            motif_dist_self=scomp.as_frame(motif_dist_self),
-            motif_dist_to_prompt=scomp.as_frame(motif_dist_prompt),
-            cv=scomp.as_frame(cv),
-            spatial_corr=scomp.as_frame(spatial_corr),
-            threshold=0.05,
-        )
+    motif_wins, ncc_pca, spatial_metrics_joined = scomp.compare_motifs(
+        motif_dist_self=scomp.as_frame(motif_dist_self),
+        motif_dist_to_prompt=scomp.as_frame(motif_dist_prompt),
+        cv=scomp.as_frame(cv),
+        spatial_corr=scomp.as_frame(spatial_corr),
+        threshold=0.05,
     )
-    print(motif_sim_wins)
-    print(motif_deviation_wins)
+    print(motif_wins)
     print(ncc_pca)
     print(spatial_metrics_joined)
 
@@ -123,7 +125,7 @@ def test_compare_seq_similarity(hyperparam_compare):
     )
     sim_self = hyperparam_compare(target_output="nuc_similarity", suffix="-self")
     sim_prompt = hyperparam_compare(target_output="nuc_similarity", suffix="-to_prompt")
-    nuc_sequence_deviation_wins, nuc_sequence_corr = scomp.compare_seq_similarity(
+    nuc_sequence_deviation_wins, nuc_sequence_corr, long = scomp.compare_seq_similarity(
         scomp.as_frame(composition_self),
         scomp.as_frame(sim_self),
         scomp.as_frame(composition_prompt),
@@ -132,6 +134,7 @@ def test_compare_seq_similarity(hyperparam_compare):
     )
     print(nuc_sequence_deviation_wins)
     print(nuc_sequence_corr)
+    print(long)
 
 
 # TODO: make one  for compare_evo_dist

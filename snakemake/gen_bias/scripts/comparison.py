@@ -349,22 +349,30 @@ def compare_motifs(
         **dm_kws,
     )
     cv_all = pl.concat(cv.values()).rename(
-        {"significant": "cv_significant", "N": "n_motifs"}
+        {"significant": "cv_significant", "N": "n_motifs", "sequence_name": "id"}
     )
 
     ncc_wider = (
-        pl.concat(spatial_corr.values())
+        pl.concat(spatial_corr.values(), how="diagonal_relaxed")
         .pivot(index=["sequence_name", "name"], values="ncc", on="index")
         .unique("sequence_name")
+        .rename({"sequence_name": "id"})
         .drop("0")
         .join(
-            cv_all.select(["sequence_name", "name", "cv_significant", "n_motifs"]),
+            cv_all.select(["id", "name", "cv_significant", "n_motifs"]),
             how="left",
-            on=["sequence_name", "name"],
+            on=["id", "name"],
         )
+        .fill_null(0)
+        .fill_nan(0)
     )
     pca = PCA()
-    res = PCAResult.new(pca, ncc_wider, "sequence_name", "name")
+    res = PCAResult.new(
+        pca,
+        ncc_wider.drop("null", "cv_significant", "n_motifs"),
+        "id",
+        "name",
+    )
     wins = pl.concat(
         [
             wins_consistency.with_columns(
@@ -380,7 +388,7 @@ def compare_motifs(
         res,
         ncc_wider.join(
             cv_all.drop("sigma", "mu", "left_ci", "right_ci"),
-            on=["sequence_name", "name"],
+            on=["id", "name"],
         ),
     )
 
@@ -660,7 +668,9 @@ def global_pca():
     together = pl.concat(
         [
             pl.DataFrame(
-                scaler.fit_transform(together.drop(join_cols).to_numpy()),
+                scaler.fit_transform(
+                    together.drop(join_cols).fill_nan(0).fill_null(0).to_numpy()
+                ),
                 schema=together.drop(join_cols).columns,
             ),
             together,
