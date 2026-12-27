@@ -180,8 +180,8 @@ def k2_composition_score(
     Compute a score representing how close a kraken2 taxonomic assignment is to some
     reference taxon.
 
-    The score ranges from 0 (worst) - 1 (best), and is 1 when all kmers in the LCA string
-    are assigned to `true_taxid`
+    The score ranges from 0 (worst) - 1 (best), and is 1 when all (classified)
+    kmers in the LCA string are assigned to `true_taxid`
 
     It is 0 when there no kmers could be assigned to taxa in the lineage `true_taxid`,
         with respect to the taxonomic ranks defined in `ranks`.
@@ -195,7 +195,12 @@ def k2_composition_score(
     """
     lca = lca.strip()
     try:
-        kmer_total = sum(map(lambda x: int(x.split(":")[1]), lca.split(" ")))
+        kmer_total = sum(
+            [
+                int(kmer) if int(taxid) in G and G.nodes[int(taxid)].get("rank") else 0
+                for taxid, kmer in map(lambda x: x.split(":"), lca.split(" "))
+            ]
+        )
     except IndexError as e:
         # DEBUG: [2026-12-26 Sat] figure out what sort of lca string this is
         print(f"WARNING: lca could not be split.\nProblematic string: {lca}")
@@ -232,7 +237,11 @@ def get_common_taxid(
     1, 2 The most specific rank and taxid that `taxids` have in common.
     3 Dictionary containing the Gini impurities at each rank
     """
-    ranks_df = pl.from_dicts(rank2lineage_ids(t, G, ranks) for t in taxids if t in G)
+    ranks_df = pl.from_dicts(
+        rank2lineage_ids(t, G, ranks)
+        for t in taxids
+        if t in G and G.nodes[t].get("rank")
+    )
     gini = {}
     for col in ranks_df.columns:
         freqs = ranks_df.filter(pl.col(col).is_not_null())[col].value_counts(
