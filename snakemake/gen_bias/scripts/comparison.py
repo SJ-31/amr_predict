@@ -49,7 +49,7 @@ except ImportError:
 - `deviation` is shorthand for the difference between measures on the
 generated sequences and that of the original prompt sequence
 
-- Naming conventions
+- NOTE: Naming conventions
     - `variable` refers to the metrics of interest e.g. protein descriptors,
         motif scores, distances to neighbors etc.
     - `name` refers the name of a prompt generation group being compared
@@ -164,9 +164,9 @@ def compare_descriptors(dfs: dict[str, pl.DataFrame], threshold: float = 0.05):
     for n, df in dfs.items():
         descriptors |= set(df.columns) - {"id", "name"}
         orig = df.filter(pl.col("id").str.ends_with("TRIMMED"))
-        assert (
-            orig.height == 1
-        ), "There should only be one measure for the original prompt."
+        assert orig.height == 1, (
+            "There should only be one measure for the original prompt."
+        )
         vals = orig.drop("id", "name").row(0, named=True)
         oris[n] = vals
         gen = df.filter(~pl.col("id").str.ends_with("TRIMMED"))
@@ -223,7 +223,7 @@ def compare_seq_similarity(
     comp_dist_to_prompt: dict[str, pl.DataFrame],
     sim_to_prompt: dict[str, pl.DataFrame],
     threshold: float,
-) -> tuple[pl.DataFrame, pl.DataFrame]:
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     # Which generation group is the most novel (greatest deviation from prompt)?
     dm_kws = {
         "multiple_testing": True,
@@ -298,10 +298,27 @@ def compare_seq_similarity(
     tmp_corr["spearman_p_adj"] = mtests[1]
     corr = pl.DataFrame(tmp_corr)
 
-    # TODO: [2026-12-26 Sat] return the distributions in long form
-    # too, just like compare_descriptors
-
-    return wins, corr
+    long = pl.concat(
+        [
+            pl.concat(sim_to_prompt.values())
+            .with_columns(
+                pl.lit("similarity_to_prompt").alias("variable"),
+                (pl.col("n_matches") / pl.min_horizontal("length1", "length2")).alias(
+                    "percent_similarity"
+                ),
+            )
+            .select("id", "percent_similarity", "variable", "name"),
+            pl.concat(sim_self.values())
+            .with_columns(
+                pl.lit("similarity_to_self").alias("variable"),
+                (pl.col("n_matches") / pl.min_horizontal("length1", "length2")).alias(
+                    "percent_similarity"
+                ),
+            )
+            .select("id", "percent_similarity", "variable", "name"),
+        ]
+    )
+    return wins, corr, long
 
 
 def compare_motifs(
