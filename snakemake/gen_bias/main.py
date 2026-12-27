@@ -482,13 +482,13 @@ def get_best_k2_hits():
         .collect()
     )
     true_lineage = rank2lineage_ids(true_taxid, G, scored_ranks)
-    assert (
-        len(best_hits["id"].unique()) == n_unique
-    ), "BUG: some sequence ids were dropped"
+    assert len(best_hits["id"].unique()) == n_unique, (
+        "BUG: some sequence ids were dropped"
+    )
     for row in best_hits.iter_rows(named=True):
-        if row["unclassified"]:
-            continue
         pred: int = row["taxid"]
+        if row["unclassified"] or pred == 1:  # taxid of 1 is the root, not informative
+            continue
         score_true = k2_composition_score(
             row["lca"], true_taxid, G, scored_ranks, true_lineage=true_lineage
         )
@@ -497,7 +497,9 @@ def get_best_k2_hits():
         tmp["score_true"].append(score_true)
         pred_rank = G.nodes.get(pred, {}).get("rank")
         if not pred_rank and pred in G:
-            print(f"WARNING: rank of taxon {G.nodes[pred]} not found")
+            print(
+                f"WARNING: rank of taxon {pred} (attributes dict: {G.nodes[pred]}) not found"
+            )
             # DEBUG: [2026-12-26 Sat] check what sort of taxon is this before dismissing it
             raise ValueError
         if pred in G and pred_rank:
@@ -662,9 +664,9 @@ def fmt_prompts():
     full_seq = SeqIO.read(prompt_full, "fasta")
     trimmed = SeqRecord(Seq(str(full_seq.seq).removeprefix(prompt_seq)))
     if data.get("prompt_from_full", True):
-        assert (
-            str(trimmed.seq) != str(full_seq.seq)
-        ), "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
+        assert str(trimmed.seq) != str(full_seq.seq), (
+            "ERROR: could not trim full sequence. Ensure prompt is 100% derived from full sequence"
+        )
 
     for seq, suffix in zip((full_seq, trimmed), ("", "_trimmed")):
         translated = translate(seq).sequence
