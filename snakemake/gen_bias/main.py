@@ -569,9 +569,21 @@ def get_best_k2_hits():
             tmp["score_pred"].append(0)
             tmp["score_true_matching_pred_rank"].append(0)
             tmp["pred_rank"].append(None)
-            tmp["taxid_specificity"] = 0
 
-    df = best_hits.join(pl.DataFrame(tmp, strict=False), on=["id", "taxid"], how="left")
+    score_df = pl.DataFrame(
+        tmp,
+        schema={
+            "id": pl.String,
+            "taxid": pl.Int64,
+            "score_true": pl.Float64,
+            "score_pred": pl.Float64,
+            "entropy": pl.Float64,
+            "score_true_matching_pred_rank": pl.Float64,
+            "pred_rank": pl.String,
+        },
+        strict=False,
+    )
+    df = best_hits.join(score_df, on=["id", "taxid"], how="left")
     taxids = best_hits.filter(
         ~pl.col("unclassified")
         & ~pl.col("id").str.ends_with("FULL")
